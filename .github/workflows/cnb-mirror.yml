@@ -1,0 +1,313 @@
+name: Mirror to CNB
+
+# 把代码与发布物镜像到 CNB（cnb.cool / AndroidDataBackupRestic/Android-DataBackup-Restic）。
+# 接口细节与踩坑记录见 docs/cnb-mirror.md。
+#
+# 说明：GitHub 侧没有 main 分支（默认是 rustic-jni），而 CNB 侧默认分支被平台
+# 锁定为 main 且没有任何 API 可以修改，所以这里把 rustic-jni 同时写成
+# CNB 的 main 与 rustic-jni，保证 CNB 首页看到的就是主开发分支。
+
+on:
+  push:
+    branches:
+      - rustic-jni
+      - s3
+    tags:
+      - "v*"
+  release:
+    types:
+      - published
+  workflow_dispatch:
+    inputs:
+      mirror_branches:
+        description: "镜像 rustic-jni / s3 分支（rustic-jni 同时写成 CNB 默认分支 main）"
+        type: boolean
+        default: true
+      mirror_tags:
+        description: "镜像全部 git tag"
+        type: boolean
+        default: true
+      mirror_release:
+        description: "镜像 GitHub Release 与 APK 附件（较慢，默认只取 arm64）"
+        type: boolean
+        default: false
+      release_tag:
+        description: "要镜像的 Release tag；留空取 GitHub 最新"
+        type: string
+        default: ""
+      asset_scope:
+        description: "APK 附件范围"
+        type: choice
+        options:
+          - arm64
+          - armv7
+          - all
+          - none
+        default: arm64
+
+concurrency:
+  group: cnb-mirror
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CNB_SLUG: AndroidDataBackupRestic/Android-DataBackup-Restic
+  CNB_API: https://api.cnb.cool/AndroidDataBackupRestic/Android-DataBackup-Restic
+  GIT_TERMINAL_PROMPT: "0"
+  # 保留最近多少个 CNB Release。更早的只删 Release（连同附件），
+  # git tag 与代码历史一律保留 —— 删 Release 不会连带删 tag。
+  CNB_KEEP_RELEASES: "3"
+
+jobs:
+  # ────────────────────────────────────────────────────────────────
+  # 1) 分支 + tag：必须在 release job 之前完成，Release 建库依赖 tag 已存在
+  # ────────────────────────────────────────────────────────────────
+  mirror:
+    name: Mirror branches and tags
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0            # 镜像必须拿到完整历史与全部 tag
+          persist-credentials: false
+
+      - name: Configure git for large pushes
+        run: |
+          git config --global http.version HTTP/1.1
+          git config --global http.postBuffer 524288000
+          git config --global http.lowSpeedLimit 0
+          git config --global http.lowSpeedTime 999999
+
+      - name: Fetch mirrored refs
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin \
+            "+refs/heads/rustic-jni:refs/remotes/origin/rustic-jni" \
+            "+refs/heads/s3:refs/remotes/origin/s3"
+          git fetch --tags --force origin
+          echo "local_tag_count=$(git tag | wc -l)"
+
+      - name: Push to CNB
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          DO_BRANCHES_IN: ${{ inputs.mirror_branches }}
+          DO_TAGS_IN: ${{ inputs.mirror_tags }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${CNB_TOKEN:-}" ]; then
+            echo "::error::未配置 secret CNB_TOKEN，见 docs/cnb-mirror.md"
+            exit 1
+          fi
+
+          REMOTE="https://cnb:${CNB_TOKEN}@cnb.cool/${CNB_SLUG}.git"
+
+          DO_BRANCHES="${DO_BRANCHES_IN:-false}"
+          DO_TAGS="${DO_TAGS_IN:-false}"
+          case "${EVENT_NAME}" in
+            push)    DO_BRANCHES=true;  DO_TAGS=true  ;;
+            release) DO_BRANCHES=false; DO_TAGS=true  ;;
+          esac
+
+          if [ "${DO_BRANCHES}" != "true" ] && [ "${DO_TAGS}" != "true" ]; then
+            echo "nothing to mirror (branches=${DO_BRANCHES} tags=${DO_TAGS})"
+            exit 0
+          fi
+
+          # 镜像语义：CNB 侧是只读副本，源仓库永远权威，因此一律 force
+          mirror_branch() {
+            echo "::group::CNB $2 <- $1"
+            git push --force "${REMOTE}" "refs/remotes/origin/$1:refs/heads/$2"
+            echo "::endgroup::"
+          }
+
+          if [ "${DO_BRANCHES}" = "true" ]; then
+            mirror_branch rustic-jni rustic-jni
+            mirror_branch rustic-jni main      # CNB 默认分支（被平台锁定，不可改）
+            mirror_branch s3 s3
+          fi
+
+          if [ "${DO_TAGS}" = "true" ]; then
+            echo "::group::CNB tags"
+            git push --force "${REMOTE}" --tags
+            echo "::endgroup::"
+          fi
+
+  # ────────────────────────────────────────────────────────────────
+  # 2) Release + APK 附件：CNB 是三步预签名上传，不是直接 POST 文件
+  # ────────────────────────────────────────────────────────────────
+  release:
+    name: Mirror release and assets
+    needs: mirror
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.mirror_release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Resolve GitHub release
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/assets"
+
+          if [ "${EVENT_NAME}" = "release" ]; then
+            jq '.release' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/ghrel.json"
+          elif [ -n "${INPUT_TAG:-}" ]; then
+            curl -fsS -H "Accept: application/vnd.github+json" -H "User-Agent: cnb-mirror" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/${INPUT_TAG}" \
+              -o "$RUNNER_TEMP/ghrel.json"
+          else
+            curl -fsS -H "Accept: application/vnd.github+json" -H "User-Agent: cnb-mirror" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/latest" \
+              -o "$RUNNER_TEMP/ghrel.json"
+          fi
+
+          TAG="$(jq -r '.tag_name' "$RUNNER_TEMP/ghrel.json")"
+          # name / body 一律走文件：它们可能含换行或 =，直接写 $GITHUB_ENV 会破坏格式
+          jq -j '.name // .tag_name' "$RUNNER_TEMP/ghrel.json" > "$RUNNER_TEMP/name.txt"
+          jq -j '.body // ""' "$RUNNER_TEMP/ghrel.json" > "$RUNNER_TEMP/body.md"
+
+          {
+            echo "TAG=${TAG}"
+            echo "PRE_RELEASE=$(jq -r '.prerelease // false' "$RUNNER_TEMP/ghrel.json")"
+            echo "IS_DRAFT=$(jq -r '.draft // false' "$RUNNER_TEMP/ghrel.json")"
+          } >> "$GITHUB_ENV"
+
+          echo "tag=${TAG}"
+          echo "name=$(cat "$RUNNER_TEMP/name.txt")"
+          echo "assets=$(jq -r '.assets | length' "$RUNNER_TEMP/ghrel.json")"
+
+      - name: Create or update CNB release
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+        run: |
+          set -euo pipefail
+          AUTH=(-H "Authorization: Bearer ${CNB_TOKEN}" -H "Accept: application/vnd.cnb.api+json")
+
+          CODE="$(curl -sS "${AUTH[@]}" -o "$RUNNER_TEMP/exist.json" -w '%{http_code}' \
+            "${CNB_API}/-/releases/tags/${TAG}")"
+          echo "existing release lookup: http=${CODE}"
+
+          # name / body 走 --rawfile：它们可能含换行或 = 等字符，用 --arg 传不安全。
+          # draft / prerelease 用 --argjson，值来自上一步导出的 true/false 字面量。
+          DRAFT="${IS_DRAFT:-false}"
+          PRE="${PRE_RELEASE:-false}"
+
+          if [ "${CODE}" = "200" ]; then
+            RID="$(jq -r '.id' "$RUNNER_TEMP/exist.json")"
+            jq -n --argjson draft "${DRAFT}" --argjson pre "${PRE}" \
+              --rawfile name "$RUNNER_TEMP/name.txt" --rawfile body "$RUNNER_TEMP/body.md" \
+              '{name:$name, body:$body, draft:$draft, prerelease:$pre, make_latest:"true"}' \
+              | curl -fsS -X PATCH "${AUTH[@]}" -H "Content-Type: application/json" -d @- \
+                  "${CNB_API}/-/releases/${RID}" > /dev/null
+            echo "updated existing release id=${RID}"
+          else
+            jq -n --arg tag "${TAG}" --argjson draft "${DRAFT}" --argjson pre "${PRE}" \
+              --rawfile name "$RUNNER_TEMP/name.txt" --rawfile body "$RUNNER_TEMP/body.md" \
+              '{tag_name:$tag, target_commitish:$tag, name:$name, body:$body,
+                draft:$draft, prerelease:$pre, make_latest:"true"}' \
+              | curl -fsS -X POST "${AUTH[@]}" -H "Content-Type: application/json" -d @- \
+                  "${CNB_API}/-/releases" > "$RUNNER_TEMP/created.json"
+            RID="$(jq -r '.id' "$RUNNER_TEMP/created.json")"
+            echo "created release id=${RID}"
+          fi
+
+          echo "RID=${RID}" >> "$GITHUB_ENV"
+
+      - name: Upload assets
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          ASSET_SCOPE_IN: ${{ inputs.asset_scope }}
+        run: |
+          set -euo pipefail
+          AUTH=(-H "Authorization: Bearer ${CNB_TOKEN}" -H "Accept: application/vnd.cnb.api+json")
+
+          SCOPE="${ASSET_SCOPE_IN:-arm64}"
+          case "${SCOPE}" in
+            arm64) PATTERN="arm64-v8a"  ;;
+            armv7) PATTERN="armeabi-v7a";;
+            all)   PATTERN=""           ;;
+            none)  PATTERN="__disabled__";;
+            *)     PATTERN="arm64-v8a"  ;;
+          esac
+          echo "asset_scope=${SCOPE} pattern='${PATTERN}'"
+
+          jq -r --arg pat "${PATTERN}" '
+            (.assets // [])[]
+            | select($pat == "" or (.name | contains($pat)))
+            | [.name, .browser_download_url] | @tsv
+          ' "$RUNNER_TEMP/ghrel.json" > "$RUNNER_TEMP/list.tsv"
+
+          COUNT="$(grep -c . "$RUNNER_TEMP/list.tsv" || true)"
+          echo "assets_to_mirror=${COUNT}"
+          if [ "${COUNT}" -eq 0 ]; then
+            echo "no asset matched, skip upload"
+            exit 0
+          fi
+
+          upload_one() {
+            local file="$1"
+            local name size
+            name="$(basename "$file")"
+            size="$(stat -c%s "$file")"
+            echo "::group::upload ${name} (${size} bytes)"
+
+            jq -n --arg n "${name}" --argjson s "${size}" \
+              '{asset_name:$n, size:$s, overwrite:true, ttl:0}' > "$RUNNER_TEMP/au.json"
+
+            local resp up verify
+            resp="$(curl -fsS -X POST "${AUTH[@]}" -H "Content-Type: application/json" \
+              -d @"$RUNNER_TEMP/au.json" \
+              "${CNB_API}/-/releases/${RID}/asset-upload-url")"
+            up="$(echo "${resp}" | jq -r '.upload_url')"
+            verify="$(echo "${resp}" | jq -r '.verify_url')"
+
+            curl -fsS --retry 3 --retry-delay 5 -X PUT \
+              -H "Content-Type: application/octet-stream" -T "$file" "$up"
+            curl -fsS --retry 3 --retry-delay 5 -X POST "${AUTH[@]}" "$verify"
+
+            echo "::endgroup::"
+          }
+
+          while IFS=$'\t' read -r aname aurl; do
+            [ -z "${aname:-}" ] && continue
+            out="$RUNNER_TEMP/assets/${aname}"
+            curl -fsS -L --retry 3 --retry-delay 5 -o "$out" "$aurl"
+            upload_one "$out"
+            rm -f "$out"
+          done < "$RUNNER_TEMP/list.tsv"
+
+      - name: Prune old releases
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+        run: |
+          set -euo pipefail
+          AUTH=(-H "Authorization: Bearer ${CNB_TOKEN}" -H "Accept: application/vnd.cnb.api+json")
+          KEEP="${CNB_KEEP_RELEASES:-3}"
+
+          curl -fsS "${AUTH[@]}" "${CNB_API}/-/releases?page_size=100" -o "$RUNNER_TEMP/rels.json"
+
+          jq -r --argjson keep "${KEEP}" '
+            sort_by(.created_at)
+            | if length > $keep then .[0:(length - $keep)] else [] end
+            | .[] | [.id, .tag_name] | @tsv
+          ' "$RUNNER_TEMP/rels.json" > "$RUNNER_TEMP/prune.tsv"
+
+          CNT="$(grep -c . "$RUNNER_TEMP/prune.tsv" || true)"
+          echo "keep=${KEEP} to_delete=${CNT}"
+
+          while IFS=$'\t' read -r rid rtag; do
+            [ -z "${rid:-}" ] && continue
+            echo "::group::delete release ${rtag} (${rid})"
+            curl -fsS -X DELETE "${AUTH[@]}" "${CNB_API}/-/releases/${rid}"
+            echo "::endgroup::"
+          done < "$RUNNER_TEMP/prune.tsv"
+
+          # 注意：这里有意不删除 git tag —— tag 是代码版本标记，删 Release 不会连带删 tag
+          echo "done"
