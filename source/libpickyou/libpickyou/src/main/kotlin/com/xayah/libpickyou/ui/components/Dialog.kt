@@ -1,5 +1,7 @@
 package com.xayah.libpickyou.ui.components
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -13,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import com.xayah.libpickyou.R
+import com.xayah.libpickyou.ui.tokens.SizeTokens
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
@@ -94,21 +97,25 @@ internal class DialogState {
         title: String,
         icon: ImageVector,
         label: String? = null,
+        desc: String? = null,
     ) = open(
         initialState = defValue,
         title = title,
         icon = icon,
         block = { state ->
-            TextField(
-                value = state.value,
-                onValueChange = { state.value = it },
-                label = if (label == null) {
-                    null
-                } else {
-                    { Text(text = label) }
-                },
-                singleLine = true
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(SizeTokens.Level8)) {
+                if (desc != null) LabelSmallText(text = desc)
+                TextField(
+                    value = state.value,
+                    onValueChange = { state.value = it },
+                    label = if (label == null) {
+                        null
+                    } else {
+                        { Text(text = label) }
+                    },
+                    singleLine = true
+                )
+            }
         }
     )
 

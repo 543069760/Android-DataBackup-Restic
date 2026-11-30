@@ -14,4 +14,14 @@
     <string name="failed_to_create">创建失败</string>
     <string name="create_folder">创建文件夹</string>
     <string name="name">名称</string>
+    <string name="input_path">输入路径</string>
+    <string name="input_path_hint">所有路径都从存储根目录开始，以 "/" 开头、以 "/" 结尾（例如 /backup/app/）；当上级目录没有列出权限、无法逐层浏览时，可直接输入有权限的路径。</string>
+    <string name="input_path_invalid">路径无效</string>
+    <string name="path">路径</string>
+    <string name="retry">重试</string>
+    <string name="use_current_path">仍使用此目录</string>
+    <string name="error_detail">详情：%1$s</string>
+    <string name="error_permission_denied">没有权限访问该目录，可能被存储策略隐藏。可以尝试直接输入目标路径。</string>
+    <string name="error_network">连接服务器失败，请检查网络与地址配置。</string>
+    <string name="error_not_found">该目录不存在。</string>
 </resources>

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,4 +43,9 @@ internal fun ArrowBackIconButton(onClick: () -> Unit) {
 @Composable
 internal fun AddIconButton(onClick: () -> Unit) {
     IconButton(icon = Icons.Rounded.Add, onClick = onClick)
+}
+
+@Composable
+internal fun InputPathIconButton(onClick: () -> Unit) {
+    IconButton(icon = Icons.Rounded.Edit, onClick = onClick)
 }

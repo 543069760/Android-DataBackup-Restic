@@ -58,11 +58,11 @@ internal class RestoreServiceCloudImpl @Inject constructor() : AbstractRestoreSe
             mClient = c
         }
 
-        mRemotePath = mCloudEntity.remote
+        mRemotePath = mCloudEntity.remoteKey
         mRemoteFilesDir = mPathUtil.getCloudRemoteFilesDir(mRemotePath)
         mTaskEntity.update(cloud = mCloudEntity.name, backupDir = mRemotePath)
 
-        return mMediaRepo.queryActivated(OpType.RESTORE, mCloudEntity.name, mCloudEntity.remote)
+        return mMediaRepo.queryActivated(OpType.RESTORE, mCloudEntity.name, mCloudEntity.remoteKey)
     }
 
     private fun getRemoteFileDir(archivesRelativeDir: String) = "${mRemoteFilesDir}/${archivesRelativeDir}"

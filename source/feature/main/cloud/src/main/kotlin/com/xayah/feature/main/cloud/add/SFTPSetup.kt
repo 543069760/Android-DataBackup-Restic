@@ -369,6 +369,13 @@ fun PageSFTPSetup() {
                         stringResource(id = com.xayah.core.common.R.string.restic_remote_path_required)
                     else
                         stringResource(id = R.string.remote_path_desc),
+                    trailingContent = {
+                        RemotePathEditAction(
+                            enabled = allFilled && uiState.isProcessing.not(),
+                            current = remote,
+                            onValueChange = { remote = it },
+                        )
+                    },
                 ) {
                     viewModel.launchOnIO {
                         viewModel.updateSFTPEntity(
@@ -386,6 +393,10 @@ fun PageSFTPSetup() {
                         remote = viewModel.uiState.value.cloudEntity?.remote ?: remote
                     }
                 }
+
+                RemotePathNoticeCard(
+                    text = stringResource(id = R.string.remote_path_notice_file),
+                )
 
                 if (uiState.currentName.isNotEmpty())
                     TextButton(

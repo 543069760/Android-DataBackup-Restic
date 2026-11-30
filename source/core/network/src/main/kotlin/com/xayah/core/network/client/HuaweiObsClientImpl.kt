@@ -1,6 +1,7 @@
 package com.xayah.core.network.client
 
 import android.content.Context
+import com.xayah.core.common.util.RemotePathUtil
 import com.xayah.core.model.database.CloudEntity
 import com.xayah.core.model.database.HuaweiObsExtra
 import com.xayah.core.model.database.HuaweiObsProtocol
@@ -175,6 +176,7 @@ class HuaweiObsClientImpl(
         val prefix = "${context.getString(R.string.cloud)}:"
         val pickYou = PickYouLauncher(
             checkPermission = false,
+            allowPathInput = true,
             traverseBackend = { listFiles(it.replaceFirst(prefix, "")) },
             mkdirsBackend = { parent, child ->
                 runCatching {
@@ -189,7 +191,7 @@ class HuaweiObsClientImpl(
         )
         withMainContext {
             val pathString = pickYou.awaitLaunch(context)
-            val remotePath = pathString.replaceFirst(prefix, "").trim('/')
+            val remotePath = RemotePathUtil.toStoredDirectoryPath(pathString.replaceFirst(prefix, ""))
             onSet(remotePath, GsonUtil().toJson(currentExtra))
         }
     }

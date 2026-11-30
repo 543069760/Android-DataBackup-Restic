@@ -35,6 +35,8 @@ import kotlin.coroutines.resumeWithException
  * @property rootPathList The root path
  * @property traverseBackend Custom traverse backend
  * @property mkdirsBackend Custom mkdirs() backend
+ * @property allowPathInput Whether to allow typing a path to jump to it directly
+ * @property pathInputHint Extra hint displayed in the path input dialog
  * @property dynamicColor Whether to enable monet
  * @property themeType [ThemeType.AUTO] | [ThemeType.LIGHT_THEME] | [ThemeType.DARK_THEME]
  */
@@ -49,6 +51,8 @@ class PickYouLauncher(
     var rootPathList: List<String> = LibPickYouTokens.DefaultPathList,
     var traverseBackend: (suspend (pathString: String) -> DirChildrenParcelable)? = null,
     var mkdirsBackend: (suspend (parent: String, child: String) -> Boolean)? = null,
+    var allowPathInput: Boolean = false,
+    var pathInputHint: String = "",
     private val dynamicColor: Boolean = true,
     private val themeType: ThemeType = ThemeType.AUTO,
 ) {

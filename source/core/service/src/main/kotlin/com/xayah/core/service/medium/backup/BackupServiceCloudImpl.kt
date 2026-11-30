@@ -85,7 +85,7 @@ internal class BackupServiceCloudImpl @Inject constructor() : AbstractBackupServ
             mClient = c
         }
 
-        mRemotePath = mCloudEntity.remote
+        mRemotePath = mCloudEntity.remoteKey
         mRemoteFilesDir = mPathUtil.getCloudRemoteFilesDir(mRemotePath)
         mRemoteConfigsDir = mPathUtil.getCloudRemoteConfigsDir(mRemotePath)
         mTaskEntity.update(cloud = mCloudEntity.name, backupDir = mRemotePath)

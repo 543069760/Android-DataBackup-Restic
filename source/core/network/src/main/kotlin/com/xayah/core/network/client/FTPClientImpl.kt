@@ -1,6 +1,7 @@
 package com.xayah.core.network.client
 
 import android.content.Context
+import com.xayah.core.common.util.RemotePathUtil
 import com.xayah.core.common.util.toPathString
 import com.xayah.core.model.database.CloudEntity
 import com.xayah.core.model.database.FTPExtra
@@ -29,7 +30,7 @@ import org.json.JSONObject
  *   - 密码混淆: core/obscure    {"clear": "<pass>"} -> {"obscured": "..."}
  *
  * connection string 拼法与 ResticRepositoryFtp/RcloneServe.buildFtpConnectionString
- * 一致，区别是这里 root 段留空，目标目录通过 remote 参数逐次传入。
+ * 一致，区别是这里 root 段固定为 "/"，目标目录通过 remote 参数逐次传入。
  */
 class FTPClientImpl(
     private val entity: CloudEntity,
@@ -45,9 +46,9 @@ class FTPClientImpl(
     private fun normalizePath(path: String): String = path.trim('/').replace("//", "/")
 
     /**
-     * 拼 FTP rclone connection string 的参数区（末尾保留 ':'，root 段留空）：
+     * 拼 FTP rclone connection string 的参数区（末尾 root 段固定为 "/"）：
      *   :ftp,host='...',port=NN,user='...',pass='<obscured>',
-     *   concurrency=8,idle_timeout=5s,close_timeout=5s:
+     *   concurrency=8,idle_timeout=5s,close_timeout=5s:/
      *
      * 参数取值与 RcloneServe.buildFtpConnectionString 对齐
      * （concurrency=8 / idle_timeout=5s / close_timeout=5s，抗连接堆积/421）。
@@ -72,7 +73,10 @@ class FTPClientImpl(
             .append(",concurrency=8")
             .append(",idle_timeout=5s")
             .append(",close_timeout=5s")
-            .append(":")
+            // root 段固定为 "/"：应用统一要求 remote 从存储根目录写起（`/backup/app/`），
+            // picker 从服务器根开始浏览，才能让「选到的目录」与「保存的路径」一致。
+            // 留空时 rclone 以登录目录为根，前端显示 /backup 却实际读写「登录目录/backup」。
+            .append(":/")
             .toString()
     }
 
@@ -225,6 +229,7 @@ class FTPClientImpl(
         val prefix = "${context.getString(R.string.cloud)}:"
         val pickYou = PickYouLauncher(
             checkPermission = false,
+            allowPathInput = true,
             traverseBackend = { listFiles(it.replaceFirst(prefix, "")) },
             mkdirsBackend = { parent, child ->
                 runCatching { mkdirRecursively(handleOriginalPath("$parent/$child")) }.isSuccess
@@ -236,7 +241,7 @@ class FTPClientImpl(
         )
         withMainContext {
             val pathString = pickYou.awaitLaunch(context)
-            onSet(handleOriginalPath(pathString), GsonUtil().toJson(extra))
+            onSet(RemotePathUtil.toStoredDirectoryPath(handleOriginalPath(pathString)), GsonUtil().toJson(extra))
         }
     }
 }

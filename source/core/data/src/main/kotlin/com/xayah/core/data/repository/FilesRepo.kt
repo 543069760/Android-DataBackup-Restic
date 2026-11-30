@@ -131,7 +131,7 @@ class FilesRepo @Inject constructor(
                 } else {
                     runCatching {
                         cloudRepo.withClient(file.indexInfo.cloud) { client, entity ->
-                            val remote = entity.remote
+                            val remote = entity.remoteKey
                             val remoteArchivesMediumDir = pathUtil.getCloudRemoteFilesDir(remote)
                             val src = "${remoteArchivesMediumDir}/${file.archivesRelativeDir}"
                             if (client.exists(src)) client.deleteRecursively(src)
@@ -248,7 +248,7 @@ class FilesRepo @Inject constructor(
 
     private suspend fun loadCloudFiles(cloud: String, onLoad: suspend (cur: Int, max: Int, content: String) -> Unit) = runCatching {
         cloudRepo.withClient(cloud) { client, entity ->
-            val remote = entity.remote
+            val remote = entity.remoteKey
             val src = pathUtil.getCloudRemoteFilesDir(remote)
             if (client.exists(src)) {
                 val paths = client.walkFileTree(src)
@@ -368,7 +368,7 @@ class FilesRepo @Inject constructor(
     suspend fun calculateCloudFileArchiveSize(cloudName: String, file: MediaEntity) = runCatching {
         var size = 0L
         cloudRepo.withClient(cloudName) { client, entity ->
-            val remote = entity.remote
+            val remote = entity.remoteKey
             val remoteFilesDir = pathUtil.getCloudRemoteFilesDir(remote)
             val archivePath = getArchiveSrc("${remoteFilesDir}/${file.archivesRelativeDir}", file.indexInfo.compressionType)
             if (client.exists(archivePath)) {
@@ -446,7 +446,7 @@ class FilesRepo @Inject constructor(
 
     private suspend fun deleteCloudFile(cloudName: String, file: MediaEntity) = runCatching {
         cloudRepo.withClient(cloudName) { client, entity ->
-            val remote = entity.remote
+            val remote = entity.remoteKey
             val remoteFilesDir = pathUtil.getCloudRemoteFilesDir(remote)
             val src = "${remoteFilesDir}/${file.archivesRelativeDir}"
 

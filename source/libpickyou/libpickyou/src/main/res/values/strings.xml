@@ -15,4 +15,14 @@
     <string name="failed_to_create">Failed to create</string>
     <string name="create_folder">Create folder</string>
     <string name="name">Name</string>
+    <string name="input_path">Input path</string>
+    <string name="input_path_hint">Every path starts from the storage root: begin with "/" and end with "/" (e.g. /backup/app/). When the parent directory cannot be listed, type an accessible path directly.</string>
+    <string name="input_path_invalid">Invalid path</string>
+    <string name="path">Path</string>
+    <string name="retry">Retry</string>
+    <string name="use_current_path">Use this path</string>
+    <string name="error_detail">Details: %1$s</string>
+    <string name="error_permission_denied">No permission to access this directory, it may be hidden by the storage policy. You can type the target path directly.</string>
+    <string name="error_network">Failed to connect to the server. Check the network and the endpoint settings.</string>
+    <string name="error_not_found">The directory does not exist.</string>
 </resources>

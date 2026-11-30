@@ -1,6 +1,7 @@
 package com.xayah.core.network.client
 
 import android.content.Context
+import com.xayah.core.common.util.RemotePathUtil
 import com.xayah.core.common.util.toPathString
 import com.xayah.core.model.database.CloudEntity
 import com.xayah.core.model.database.WebDAVExtra
@@ -184,6 +185,7 @@ class WebDAVClientImpl(
         val prefix = "${context.getString(R.string.cloud)}:"
         val pickYou = PickYouLauncher(
             checkPermission = false,
+            allowPathInput = true,
             traverseBackend = { listFiles(it.replaceFirst(prefix, "")) },
             mkdirsBackend = { parent, child ->
                 runCatching { mkdirRecursively(handleOriginalPath("$parent/$child")) }.isSuccess
@@ -195,7 +197,7 @@ class WebDAVClientImpl(
         )
         withMainContext {
             val pathString = pickYou.awaitLaunch(context)
-            onSet(handleOriginalPath(pathString), GsonUtil().toJson(safeExtra))
+            onSet(RemotePathUtil.toStoredDirectoryPath(handleOriginalPath(pathString)), GsonUtil().toJson(safeExtra))
         }
     }
 }

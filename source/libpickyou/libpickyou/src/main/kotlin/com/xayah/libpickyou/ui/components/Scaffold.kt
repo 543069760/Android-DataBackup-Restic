@@ -36,6 +36,7 @@ internal fun PickYouScaffold(
     onAdding: () -> Unit,
     onPathChanged: (newPath: List<String>) -> Unit,
     onFabClick: (() -> Unit)? = null,
+    onInputPath: (() -> Unit)? = null,
     content: @Composable (innerPadding: PaddingValues) -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -50,6 +51,9 @@ internal fun PickYouScaffold(
                     pathPrefixHiddenNum = pathPrefixHiddenNum,
                     onArrowBackPressed = onResult,
                     actions = {
+                        if (onInputPath != null) {
+                            InputPathIconButton(onInputPath)
+                        }
                         AddIconButton(onAdding)
                     },
                     onPathChanged = onPathChanged

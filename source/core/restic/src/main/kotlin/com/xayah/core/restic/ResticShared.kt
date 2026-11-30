@@ -36,7 +36,15 @@ class ResticShared @Inject constructor(
         }
     }
 
-    /** 格式化 OpenDAL Root 路径,确保以 / 开头以 / 结尾 */
+    /**
+     * OpenDAL root：应用统一要求 remote 从存储根写起（`/backup/app/`），这里补成以 `/`
+     * 开头且以 `/` 结尾。OpenDAL 的 `normalize_root` 会把 root 按 `/` 拆段后重组，因此
+     * 前导 `/` 与重复 `/` 都会被**丢掉**——也就是说「类 S3 内部去掉第一个 `/`」这一步
+     * 由 opendal 完成，Kotlin 侧不需要也不应自己删（WebDAV 同样依赖这个归一化来拼
+     * endpoint 下的绝对路径）。对历史值（无前导的 `backup/app/`）同样幂等。
+     *
+     * 单独一个 `/` 表示后端根；正常配置不会走到这里（界面校验要求至少一级目录）。
+     */
     fun formatOpenDALRoot(remotePath: String): String {
         val trimmed = remotePath.trim()
         if (trimmed.isEmpty() || trimmed == "/") {
@@ -47,17 +55,23 @@ class ResticShared @Inject constructor(
     }
 
     /**
-     * SFTP 专用 root：rclone connection string 的路径区里，前导 "/" = 文件系统根，
-     * 无前导 = 登录用户家目录相对。为与路径选择器（handleOriginalPath 加 "." 浏览家目录）
-     * 保持一致，这里统一规整为“家目录相对”：去掉前导 "/" 与 "./"，去掉尾部 "/"。
-     * 空路径返回 ""（= rclone 家目录本身）。
+     * 传统文件系统（SFTP/FTP/SMB）的 rclone root：**保留前导 "/"**。
+     *
+     * 应用统一要求 remote 从存储根目录写起（`/backup/app/`），因此这里不能再把前导 "/"
+     * 吃掉：
+     * - SFTP/FTP：前导 "/" = 文件系统（服务器）根，无前导 = 家目录/登录目录相对。保留它
+     *   才能让「用户看到的路径」与「实际访问的路径」一致（选择器也把 fs root 设为 "/"）。
+     * - SMB：路径区第一段是 share 名，rclone smb backend 会 `strings.Trim(root, "/")`，
+     *   前导 "/" 被安全丢弃，等价于不带。
+     *
+     * 只做两种清理：去掉选择器可能带的 "./" 前缀、去掉尾部 "/"（rclone 不需要）。
+     * 历史账户的 remote 不带前导（`backup/app/`），转换后仍是无前导，语义保持不变。
+     * 空路径返回 ""（= root 本身）。
      */
     fun formatSftpRoot(remotePath: String): String {
         var s = remotePath.trim()
         // 去掉选择器可能带的 "./" 前缀
         while (s.startsWith("./")) s = s.removePrefix("./")
-        // 去掉所有前导 "/"，使其成为家目录相对
-        s = s.trimStart('/')
         // 去掉尾部 "/"
         s = s.trimEnd('/')
         return s

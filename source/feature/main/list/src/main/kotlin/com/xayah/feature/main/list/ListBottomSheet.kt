@@ -172,7 +172,7 @@ private fun SourceChips(clouds: List<CloudEntity>, onChanged: (cloud: String, ba
             FilterChip(
                 onClick = {
                     index = i + 1
-                    onChanged(cloudEntity.name, cloudEntity.remote)
+                    onChanged(cloudEntity.name, cloudEntity.remoteKey)
                 },
                 label = { Text(cloudEntity.name) },
                 selected = index - 1 == i,

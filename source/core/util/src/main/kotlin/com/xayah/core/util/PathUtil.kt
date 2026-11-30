@@ -104,13 +104,15 @@ class PathUtil @Inject constructor(
 
     fun getCloudTmpDir(): String = context.cloudTmpAbsoluteDir()
     fun getPackageIconPath(packageName: String, adaptive: Boolean): String = getPackageIconPath(context, packageName, adaptive)
-    private fun getConfigsDir(parent: String): String = "${parent}/${getConfigsRelativeDir()}"
+    // remote 按目录语义保存（以 "/" 结尾），拼接子目录前先去掉结尾分隔符，
+    // 避免产生 "backup/app//apps" 这类路径；本地路径（不带尾分隔）不受影响。
+    private fun getConfigsDir(parent: String): String = "${parent.trimEnd('/')}/${getConfigsRelativeDir()}"
     fun getLocalBackupConfigsDir(): String = getConfigsDir(parent = context.localBackupSaveDir())
     fun getCloudTmpConfigsDir(): String = getConfigsDir(parent = context.cloudTmpAbsoluteDir())
     fun getCloudRemoteConfigsDir(remote: String): String = getConfigsDir(parent = remote)
 
-    private fun getAppsDir(parent: String): String = "${parent}/${getAppsRelativeDir()}"
-    private fun getFilesDir(parent: String): String = "${parent}/${getFilesRelativeDir()}"
+    private fun getAppsDir(parent: String): String = "${parent.trimEnd('/')}/${getAppsRelativeDir()}"
+    private fun getFilesDir(parent: String): String = "${parent.trimEnd('/')}/${getFilesRelativeDir()}"
     fun getLocalBackupAppsDir(): String = getAppsDir(parent = context.localBackupSaveDir())
     fun getCloudTmpAppsDir(): String = getAppsDir(parent = context.cloudTmpAbsoluteDir())
     fun getCloudRemoteAppsDir(remote: String): String = getAppsDir(parent = remote)

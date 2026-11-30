@@ -21,7 +21,13 @@ object ResticPreflight {
 
     /** 返回可直接展示的失败原因；null 表示校验通过。 */
     fun error(context: Context, entity: CloudEntity, remotePath: String): String? {
-        if (remotePath.isBlank()) return context.getString(R.string.restic_remote_path_required)
+        // 手输路径允许首尾带 "/"（归一化时会去掉），所以这里不能只判 isBlank：
+        // `"/"`、`"//"` 这类只由分隔符组成的值等价于没填，否则会一路走到建库入口，
+        // 在 FTP/SFTP 上把仓库静默建到登录家目录。
+        val path = remotePath.trim()
+        if (path.isBlank() || path.trim('/').isEmpty()) {
+            return context.getString(R.string.restic_remote_path_required)
+        }
         return hostError(context, entity)
     }
 

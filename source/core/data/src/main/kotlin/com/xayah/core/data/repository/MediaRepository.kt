@@ -159,7 +159,7 @@ class MediaRepository @Inject constructor(
         } else {
             runCatching {
                 cloudRepository.withClient(m.indexInfo.cloud) { client, entity ->
-                    val remote = entity.remote
+                    val remote = entity.remoteKey
                     val remoteArchivesMediumDir = pathUtil.getCloudRemoteFilesDir(remote)
                     val src = "${remoteArchivesMediumDir}/${m.archivesRelativeDir}"
                     if (client.exists(src)) client.deleteRecursively(src)
@@ -181,7 +181,7 @@ class MediaRepository @Inject constructor(
         } else {
             runCatching {
                 cloudRepository.withClient(mediaEntity.indexInfo.cloud) { client, entity ->
-                    val remote = entity.remote
+                    val remote = entity.remoteKey
                     val remoteArchivesMediumDir = pathUtil.getCloudRemoteFilesDir(remote)
                     val src = "${remoteArchivesMediumDir}/${m.archivesRelativeDir}"
                     val dst = "${remoteArchivesMediumDir}/${mediaEntity.archivesRelativeDir}"

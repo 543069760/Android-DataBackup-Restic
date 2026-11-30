@@ -338,6 +338,13 @@ fun PageWebDAVSetup() {
                         stringResource(id = com.xayah.core.common.R.string.restic_remote_path_required)
                     else
                         stringResource(id = R.string.remote_path_desc),
+                    trailingContent = {
+                        RemotePathEditAction(
+                            enabled = allFilled && uiState.isProcessing.not(),
+                            current = remote,
+                            onValueChange = { remote = it },
+                        )
+                    },
                 ) {
                     viewModel.launchOnIO {
                         // ===== 第 10 项：SetRemotePath 调用补传 port / protocol / resticPassword =====
@@ -351,6 +358,10 @@ fun PageWebDAVSetup() {
                         remote = viewModel.uiState.value.cloudEntity?.remote ?: remote
                     }
                 }
+
+                RemotePathNoticeCard(
+                    text = stringResource(id = R.string.remote_path_notice_file),
+                )
 
                 if (uiState.currentName.isNotEmpty())
                     TextButton(

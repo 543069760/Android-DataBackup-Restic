@@ -145,7 +145,9 @@ internal class LibPickYouViewModel : BaseViewModel<IndexUiState, IndexUiIntent, 
                     Log.d("PickYouDbg", "emitState children done, canUp=${uiState.value.canUp}")
                 }.onFailure {
                     Log.e("PickYouDbg", "traverse FAILED: ${it.localizedMessage}", it)
-                    emitIntent(IndexUiIntent.SetExceptionMessage(it.localizedMessage))
+                    // Never fall back to null: a null message would hide the error page and
+                    // make an inaccessible directory look like an empty one.
+                    emitIntent(IndexUiIntent.SetExceptionMessage(it.localizedMessage ?: it.toString()))
                 }
                 emitState(uiState.value.copy(isLoading = false))
                 Log.d("PickYouDbg", "UpdatePathList END, isLoading=false")
@@ -186,7 +188,14 @@ internal class LibPickYouViewModel : BaseViewModel<IndexUiState, IndexUiIntent, 
             is IndexUiIntent.JumpToList -> {
                 val target = intent.target
                 val context = intent.context
-                val link = remoteRootService.getSymbolicLink(target.toPath())
+                // Only the root backend has symbolic links. Cloud/SAF pickers must not touch
+                // the root service here: it is not available (and would hang or throw) when
+                // the device is not rooted.
+                val link = if (PickYouLauncher.sIsRootMode) {
+                    runCatching { remoteRootService.getSymbolicLink(target.toPath()) }.getOrNull()
+                } else {
+                    null
+                }
                 if (link != null) {
                     emitIntent(IndexUiIntent.JumpToList(context, link.split(PATH_SEPARATOR)))
                 } else {
@@ -347,3 +356,76 @@ fun isAccessible(path: List<String>): Boolean {
     if (rootPath in path.toPath()) return true
     return if (PickYouLauncher.sIsRootMode) Shell.getShell().isRoot else false
 }
+
+/**
+ * Normalize a user-typed path into a path list prefixed by **rootPathList**.
+ *
+ * Both absolute-looking and relative-looking inputs are accepted:
+ *  - `a/b`, `/a/b`                -> root + `a/b`
+ *  - `cloud:/a/b` (root included) -> root + `a/b`
+ *
+ * The leading separator is therefore optional, which is required because cloud object
+ * storages address keys without a leading `/` (the picker's internal path list never
+ * contains one either), while file system backends may be typed in absolute form.
+ * Returns null when the input is empty, escapes the root, or equals the root itself.
+ */
+internal fun normalizeInputPath(rootPathList: List<String>, input: String): List<String>? {
+    val rootSegments = rootPathList.filter { it.isNotEmpty() }
+    val resolved = ArrayDeque<String>()
+    for (segment in input.trim().replace('\\', PATH_SEPARATOR.first()).split(PATH_SEPARATOR)) {
+        when (segment) {
+            "", "." -> Unit
+            ".." -> if (resolved.isEmpty()) return null else resolved.removeLast()
+            else -> resolved.addLast(segment)
+        }
+    }
+    if (resolved.isEmpty()) return null
+    val inputSegments = resolved.toList()
+    val tail = if (inputSegments.size >= rootSegments.size &&
+        inputSegments.subList(0, rootSegments.size) == rootSegments
+    ) {
+        // The user typed the whole path including the root marker.
+        inputSegments.drop(rootSegments.size)
+    } else {
+        // The user typed the path below the root.
+        inputSegments
+    }
+    if (tail.isEmpty()) return null
+    return rootPathList + tail
+}
+
+/**
+ * Strict validation for a manually typed path.
+ *
+ * Same rules as the remote path field on the cloud account screens: start from the storage
+ * root (`/`), name at least one directory, and end with `/` so the value reads as a directory.
+ * Empty segments (`/a//b/`), `.`/`..` and characters that are illegal on the other backends
+ * are rejected instead of being silently rewritten by [normalizeInputPath].
+ *
+ * The picker's own path string carries the root marker (`Cloud:/backup/app/`), so a typed
+ * value that starts with it has that part stripped before the checks run.
+ */
+internal fun isValidInputPath(rootPathList: List<String>, input: String): Boolean {
+    val root = rootPathList.filter { it.isNotEmpty() }.joinToString(PATH_SEPARATOR)
+    val typed = input.trim().replace('\\', PATH_SEPARATOR.first())
+    val path = when {
+        root.isEmpty() -> typed
+        typed == root -> return false
+        typed.startsWith("$root$PATH_SEPARATOR") -> typed.removePrefix(root)
+        else -> typed
+    }
+    if (!path.startsWith(PATH_SEPARATOR)) return false
+    if (!path.endsWith(PATH_SEPARATOR)) return false
+    // A single separator only names the root itself, which is not a selectable directory.
+    if (path.length == 1) return false
+
+    val body = path.substring(1, path.length - 1)
+    if (body.isEmpty()) return false
+    return body.split(PATH_SEPARATOR).none {
+        it.isEmpty() || it == "." || it == ".." ||
+            it.any { char -> char < ' ' || char == '\u007F' || char in INPUT_ILLEGAL_CHARS }
+    }
+}
+
+/** Rejected inside a directory name, same set as the cloud account screens. */
+private const val INPUT_ILLEGAL_CHARS = "*?\"<>|:"

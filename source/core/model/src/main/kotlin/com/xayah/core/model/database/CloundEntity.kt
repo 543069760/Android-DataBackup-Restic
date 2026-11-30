@@ -129,4 +129,14 @@ data class CloudEntity(
     val remote: String,
     val extra: String,
     val activated: Boolean,
-)
+) {
+    /**
+     * 把 [remote] 当作路径前缀或数据库键使用时取这个值：去掉首尾 `/`。
+     *
+     * [remote] 按「从根开始」的目录语义保存（`/backup/app/`），而历史备份记录里的
+     * `backupDir`、客户端列目录用的路径、S3 对象键都是 `backup/app`（无首 `/`），
+     * 路径拼接也不希望出现 `backup/app//apps`。因此所有内部使用都走 [remoteKey]：
+     * 首 `/` 只服务于「从根算起」的书写与 restic root 拼装，不进入键空间。
+     */
+    val remoteKey: String get() = remote.trim().trimStart('/').trimEnd('/')
+}

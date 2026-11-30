@@ -160,10 +160,12 @@ class DialogState {
         icon: ImageVector?,
         confirmText: @Composable () -> String,
         dismissText: @Composable () -> String,
+        validator: ((String) -> String?)? = null,
         onConfirm: (String) -> Unit,
     ) {
         content = {
             var content by rememberSaveable { mutableStateOf(defValue) }
+            var error by remember { mutableStateOf<String?>(null) }
 
             AlertDialog(
                 onDismissRequest = {
@@ -171,8 +173,15 @@ class DialogState {
                 },
                 confirmButton = {
                     TextButton(text = confirmText(), onClick = {
-                        onConfirm(content)
-                        dismiss()
+                        // 校验不通过时保持对话框打开，把原因显示在输入框下方，
+                        // 让用户就地改完再确认，而不是关掉重来。
+                        val message = validator?.invoke(content)
+                        if (message == null) {
+                            onConfirm(content)
+                            dismiss()
+                        } else {
+                            error = message
+                        }
                     })
                 },
                 dismissButton = {
@@ -189,16 +198,24 @@ class DialogState {
                         singleLine = singleLine,
                         onValueChange = {
                             content = it
+                            // 用户一改动就清掉旧错误，避免提示与实际输入脱节。
+                            if (error != null) error = null
                         },
+                        isError = error != null,
                         label = if (label == null) {
                             null
                         } else {
                             { Text(text = label) }
                         },
-                        supportingText = if (desc == null) {
+                        supportingText = if (error == null && desc == null) {
                             null
                         } else {
-                            { Text(text = desc) }
+                            {
+                                Text(
+                                    text = error ?: desc.orEmpty(),
+                                    color = if (error != null) MaterialTheme.colorScheme.error else Color.Unspecified
+                                )
+                            }
                         },
                     )
                 },

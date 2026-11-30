@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.lifecycle.SavedStateHandle
 import androidx.navigation.NavHostController
+import com.xayah.core.common.util.RemotePathUtil
 import com.xayah.core.data.repository.CloudRepository
 import com.xayah.core.model.CloudType
 import com.xayah.core.model.SFTPAuthMode
@@ -475,7 +476,9 @@ class IndexViewModel @Inject constructor(
                             host = intent.url,
                             user = intent.username,
                             pass = intent.password,
-                            remote = intent.remote,
+                            // 统一成目录存储形态（以 "/" 结尾）：picker 与手输都已归一化，
+                            // 这里再兜一次，保证编辑历史账户直接保存时也会升级为带 "/" 的写法。
+                            remote = RemotePathUtil.toStoredDirectoryPath(intent.remote),
                             extra = intent.extra,
                             activated = false,
                         )

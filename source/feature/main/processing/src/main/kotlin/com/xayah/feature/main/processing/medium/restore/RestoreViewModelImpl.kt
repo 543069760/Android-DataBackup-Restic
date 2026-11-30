@@ -67,7 +67,7 @@ class RestoreViewModelImpl @Inject constructor(
                     backupSaveDir = mContext.localBackupSaveDir()
                 } else {
                     cloud = uiState.value.cloudEntity!!.name
-                    backupSaveDir = uiState.value.cloudEntity!!.remote
+                    backupSaveDir = uiState.value.cloudEntity!!.remoteKey
                 }
                 val medium = mMediaRepo.queryActivated(OpType.RESTORE, cloud, backupSaveDir)
                 LogUtil.log { "RestoreViewModelImpl.UpdateApps" to "Query activated files, cloud: $cloud, backupDir: $backupSaveDir" }
@@ -91,7 +91,7 @@ class RestoreViewModelImpl @Inject constructor(
                     backupSaveDir = "${mContext.localBackupSaveDir()}/restore/"
                 } else {
                     cloud = uiState.value.cloudEntity!!.name
-                    backupSaveDir = "${uiState.value.cloudEntity!!.remote}/restore/"
+                    backupSaveDir = "${uiState.value.cloudEntity!!.remoteKey}/restore/"
                 }
 
                 Log.d("RestoreViewModelImpl", "查询参数: cloud=$cloud, backupDir=$backupSaveDir")

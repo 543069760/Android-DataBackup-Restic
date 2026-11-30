@@ -47,4 +47,14 @@
     <string name="huawei_obs_endpoint">Endpoint (Region Node)</string>
     <string name="huawei_obs_endpoint_example">Fill in the OBS region node (no bucket, no protocol), e.g. obs.cn-north-4.myhuaweicloud.com. Any http(s):// prefix is stripped before use.</string>
     <string name="huawei_obs_url_preview">Full URL: %1$s</string>
+    <!-- Manual remote path input -->
+    <string name="remote_path_input">Input remote path</string>
+    <string name="remote_path_input_hint">Every path starts from the storage root: begin with "/" and end with "/" (e.g. /backup/app/). When the parent folder cannot be listed, type an accessible path directly; the trailing "/" is kept to make it clear this is a directory.</string>
+    <string name="remote_path_invalid">Enter a valid path that starts with "/" and contains at least one directory; "/" alone is not a valid path.</string>
+    <string name="remote_path_must_start_with_slash">Start the path from the storage root with "/" (e.g. /backup/app/); relative paths based on the current directory are not supported.</string>
+    <string name="remote_path_must_end_with_slash">End the path with "/" to make it clear this is a directory (e.g. /backup/app/).</string>
+    <string name="remote_path_empty_segment">Remove repeated or extra "/" from the path (e.g. /a//b/ or ///); every level must be a real directory name.</string>
+    <string name="remote_path_illegal_segment">Each level must be a real directory name — not "." or ".." and must not contain wildcards, quotes, angle brackets, pipes or colons; use "/" as the separator.</string>
+    <string name="remote_path_notice_object">When the cloud account is not allowed to list the parent folder, the picker cannot show the full and exact path. In that case tap the edit button on the right and type an accessible path inside the bucket yourself (e.g. /backup/app/) — the path starts at the bucket root, not the bucket name.</string>
+    <string name="remote_path_notice_file">When the server account is not allowed to list the parent folder, the picker cannot show the full and exact path. In that case tap the edit button on the right and type an accessible directory yourself (e.g. /backup/app/) — the path starts at the server root, not the host name.</string>
 </resources>

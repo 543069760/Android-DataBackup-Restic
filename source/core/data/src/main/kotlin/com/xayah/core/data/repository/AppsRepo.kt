@@ -230,7 +230,7 @@ class AppsRepo @Inject constructor(
                 } else {
                     runCatching {
                         cloudRepo.withClient(app.indexInfo.cloud) { client, entity ->
-                            val remote = entity.remote
+                            val remote = entity.remoteKey
                             val remoteArchivesPackagesDir = pathUtil.getCloudRemoteAppsDir(remote)
                             val src = "${remoteArchivesPackagesDir}/${app.archivesRelativeDir}"
                             if (client.exists(src)) client.deleteRecursively(src)
@@ -732,7 +732,7 @@ class AppsRepo @Inject constructor(
     private suspend fun loadCloudIcons(cloudName: String) = runCatching {
         cloudRepo.withClient(cloudName) { client, entity ->
             val archivePath =
-                "${pathUtil.getCloudRemoteConfigsDir(entity.remote)}/$IconRelativeDir.${CompressionType.TAR.suffix}"
+                "${pathUtil.getCloudRemoteConfigsDir(entity.remoteKey)}/$IconRelativeDir.${CompressionType.TAR.suffix}"
             if (client.exists(archivePath)) {
                 val tmpDir = pathUtil.getCloudTmpDir()
                 cloudRepo.download(client = client, src = archivePath, dstDir = tmpDir) { path ->
@@ -825,7 +825,7 @@ class AppsRepo @Inject constructor(
         onLoad: suspend (cur: Int, max: Int, content: String) -> Unit
     ) = runCatching {
         cloudRepo.withClient(cloudName) { client, entity ->
-            val remote = entity.remote
+            val remote = entity.remoteKey
             val path = pathUtil.getCloudRemoteAppsDir(remote)
             if (client.exists(path)) {
                 val paths = client.walkFileTree(path)
@@ -875,7 +875,7 @@ class AppsRepo @Inject constructor(
                 }
 
                 // 清理不存在的备份记录
-                appsDao.queryPackages(OpType.RESTORE, entity.name, entity.remote).forEach {
+                appsDao.queryPackages(OpType.RESTORE, entity.name, entity.remoteKey).forEach {
                     val src = "${path}/${it.archivesRelativeDir}"
                     if (client.exists(src).not()) {
                         appsDao.delete(it.id)
@@ -1003,7 +1003,7 @@ class AppsRepo @Inject constructor(
     suspend fun calculateCloudAppArchiveSize(cloudName: String, app: PackageEntity) {
         runCatching {
             cloudRepo.withClient(cloudName) { client, entity ->
-                val remoteAppsDir = pathUtil.getCloudRemoteAppsDir(entity.remote)
+                val remoteAppsDir = pathUtil.getCloudRemoteAppsDir(entity.remoteKey)
                 val baseDir = "${remoteAppsDir}/${app.archivesRelativeDir}"
 
                 fun sizeOf(dataType: DataType): Long = runCatching {
@@ -1078,7 +1078,7 @@ class AppsRepo @Inject constructor(
 
     private suspend fun deleteCloudApp(cloudName: String, app: PackageEntity) = runCatching {
         cloudRepo.withClient(cloudName) { client, entity ->
-            val remote = entity.remote
+            val remote = entity.remoteKey
             val remoteAppsDir = pathUtil.getCloudRemoteAppsDir(remote)
             val src = "${remoteAppsDir}/${app.archivesRelativeDir}"
 

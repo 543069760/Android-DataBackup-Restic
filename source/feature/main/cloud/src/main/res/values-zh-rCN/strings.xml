@@ -47,4 +47,14 @@
     <string name="huawei_obs_endpoint">区域节点 (Endpoint)</string>
     <string name="huawei_obs_endpoint_example">Endpoint 填写 OBS 区域节点（不含桶名与协议），例如：obs.cn-north-4.myhuaweicloud.com（华北-北京四）。下发前会剥离 http(s):// 前缀。</string>
     <string name="huawei_obs_url_preview">完整访问地址：%1$s</string>
+    <!-- 手动输入远程路径 -->
+    <string name="remote_path_input">输入远程路径</string>
+    <string name="remote_path_input_hint">所有路径都从存储根目录开始，以 "/" 开头、以 "/" 结尾（例如 /backup/app/）。当上级目录没有列出权限、无法逐层浏览时，可直接输入有权限的路径；结尾的 "/" 会保留，用来表明这是一个目录。</string>
+    <string name="remote_path_invalid">请输入从 "/" 开始的有效路径，且至少包含一级目录；只填 "/" 不算有效路径。</string>
+    <string name="remote_path_must_start_with_slash">路径请从存储根目录开始，以 "/" 开头（例如 /backup/app/）；不支持从当前目录算起的相对写法。</string>
+    <string name="remote_path_must_end_with_slash">路径请以 "/" 结尾，用来表明这是一个目录（例如 /backup/app/）。</string>
+    <string name="remote_path_empty_segment">路径中不能有连续或多余的 "/"（例如 /a//b/、///），每一级都必须是真实目录名。</string>
+    <string name="remote_path_illegal_segment">每一级目录名必须是真实名称，不能是 "." 或 ".."，也不能包含通配符、引号、尖括号、竖线或冒号；路径分隔符请统一使用 "/"。</string>
+    <string name="remote_path_notice_object">当云端账号没有上级目录的列出权限时，选择器无法展示完整准确的路径。此时请点右侧编辑按钮，手动输入有权限的桶内路径（例如 /backup/app/）；路径从桶根开始，不是 bucket 名。</string>
+    <string name="remote_path_notice_file">当服务器账号没有上级目录的列出权限时，选择器无法展示完整准确的路径。此时请点右侧编辑按钮，手动输入有权限的目录路径（例如 /backup/app/）；路径从服务器根目录开始，不是主机名。</string>
 </resources>

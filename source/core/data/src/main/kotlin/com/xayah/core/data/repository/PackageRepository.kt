@@ -157,7 +157,7 @@ class PackageRepository @Inject constructor(
         } else {
             runCatching {
                 cloudRepository.withClient(pkgEntity.indexInfo.cloud) { client, entity ->
-                    val remote = entity.remote
+                    val remote = entity.remoteKey
                     val remoteArchivesPackagesDir = pathUtil.getCloudRemoteAppsDir(remote)
                     val src = "${remoteArchivesPackagesDir}/${p.archivesRelativeDir}"
                     val dst = "${remoteArchivesPackagesDir}/${pkgEntity.archivesRelativeDir}"
@@ -189,7 +189,7 @@ class PackageRepository @Inject constructor(
         } else {
             runCatching {
                 cloudRepository.withClient(p.indexInfo.cloud) { client, entity ->
-                    val remote = entity.remote
+                    val remote = entity.remoteKey
                     val remoteArchivesPackagesDir = pathUtil.getCloudRemoteAppsDir(remote)
                     val src = "${remoteArchivesPackagesDir}/${p.archivesRelativeDir}"
                     if (client.exists(src)) client.deleteRecursively(src)
@@ -291,8 +291,8 @@ class PackageRepository @Inject constructor(
         runCatching {
             cloudRepository.withClient(cloud) { client, entity ->
                 onMsgUpdate(log { "Modifying directory structure..." })
-                val backupDir = "${entity.remote}/backup"
-                val dstDir = pathUtil.getCloudRemoteAppsDir(entity.remote)
+                val backupDir = "${entity.remoteKey}/backup"
+                val dstDir = pathUtil.getCloudRemoteAppsDir(entity.remoteKey)
                 var serialTimestamp: Long
                 BaseUtil.mkdirs(context.iconDir())
 
@@ -341,8 +341,8 @@ class PackageRepository @Inject constructor(
         runCatching {
             cloudRepository.withClient(cloud) { client, entity ->
                 onMsgUpdate(log { "Modifying directory structure..." })
-                val backupDir = "${entity.remote}/backup"
-                val dstDir = pathUtil.getCloudRemoteFilesDir(entity.remote)
+                val backupDir = "${entity.remoteKey}/backup"
+                val dstDir = pathUtil.getCloudRemoteFilesDir(entity.remoteKey)
                 var serialTimestamp: Long
 
                 client.listFiles(backupDir).directories.forEach { fileParcelable ->
@@ -445,8 +445,8 @@ class PackageRepository @Inject constructor(
         runCatching {
             cloudRepository.withClient(cloud) { client, entity ->
                 onMsgUpdate(log { "Modifying directory structure..." })
-                val packagesDir = "${entity.remote}/archives/packages"
-                val dstDir = pathUtil.getCloudRemoteAppsDir(entity.remote)
+                val packagesDir = "${entity.remoteKey}/archives/packages"
+                val dstDir = pathUtil.getCloudRemoteAppsDir(entity.remoteKey)
                 val serialTimestamp: Long = DateUtil.getTimestamp()
                 val userId = 0
                 BaseUtil.mkdirs(context.iconDir())
@@ -481,8 +481,8 @@ class PackageRepository @Inject constructor(
         runCatching {
             cloudRepository.withClient(cloud) { client, entity ->
                 onMsgUpdate(log { "Modifying directory structure..." })
-                val mediumDir = "${entity.remote}/archives/medium"
-                val dstDir = pathUtil.getCloudRemoteFilesDir(entity.remote)
+                val mediumDir = "${entity.remoteKey}/archives/medium"
+                val dstDir = pathUtil.getCloudRemoteFilesDir(entity.remoteKey)
                 val serialTimestamp: Long = DateUtil.getTimestamp()
 
                 client.listFiles(mediumDir).directories.forEach { media ->
@@ -855,13 +855,13 @@ class PackageRepository @Inject constructor(
 
         runCatching {
             cloudRepository.withClient(cloud) { client, cloudEntity ->
-                log { "Cleaning up old records for cloud: $cloud, backupDir: ${cloudEntity.remote}" }
-                val oldApps = packageDao.queryPackages(OpType.RESTORE, cloud, cloudEntity.remote)
+                log { "Cleaning up old records for cloud: $cloud, backupDir: ${cloudEntity.remoteKey}" }
+                val oldApps = packageDao.queryPackages(OpType.RESTORE, cloud, cloudEntity.remoteKey)
                 oldApps.forEach { packageDao.delete(it.id) }
                 log { "Deleted ${oldApps.size} old app records" }
                 onMsgUpdate(log { "Reloading..." })
                 val packageManager = context.packageManager
-                val appsDir = pathUtil.getCloudRemoteAppsDir(cloudEntity.remote)
+                val appsDir = pathUtil.getCloudRemoteAppsDir(cloudEntity.remoteKey)
                 log { "About to call walkFileTree for path: $appsDir" }
                 val pathList = client.walkFileTree(appsDir)
                 log { "walkFileTree returned ${pathList.size} paths" }
@@ -936,7 +936,7 @@ class PackageRepository @Inject constructor(
                                     p?.indexInfo?.preserveId = if (mainBackup) 0L else preserveId
                                     p?.extraInfo?.activated = false
                                     p?.indexInfo?.cloud = cloud
-                                    p?.indexInfo?.backupDir = cloudEntity.remote
+                                    p?.indexInfo?.backupDir = cloudEntity.remoteKey
                                     p?.dataStates = dataStates
                                 }
                                 onMsgUpdate(log { "Config is reloaded from json." })
@@ -951,7 +951,7 @@ class PackageRepository @Inject constructor(
                                 compressionType = context.readCompressionType().first(),
                                 preserveId = if (mainBackup) 0L else preserveId,
                                 cloud = cloud,
-                                backupDir = cloudEntity.remote
+                                backupDir = cloudEntity.remoteKey
                             ),
                             packageInfo = PackageInfo(
                                 label = "",
@@ -1114,7 +1114,7 @@ class PackageRepository @Inject constructor(
                             userId = packageEntity.indexInfo.userId,
                             ct = packageEntity.indexInfo.compressionType,
                             cloud = cloud,
-                            backupDir = cloudEntity.remote,
+                            backupDir = cloudEntity.remoteKey,
                             backupTimestamp = packageEntity.indexInfo.backupTimestamp  // 使用时间戳
                         )
 
@@ -1162,13 +1162,13 @@ class PackageRepository @Inject constructor(
                 allApps.forEach { app ->
                     log { "DB App: ${app.packageName}, cloud='${app.indexInfo.cloud}', backupDir='${app.indexInfo.backupDir}', activated=${app.extraInfo.activated}" }
                 }
-                log { "Query params: cloud='$cloud', backupDir='${cloudEntity.remote}'" }
+                log { "Query params: cloud='$cloud', backupDir='${cloudEntity.remoteKey}'" }
 
                 // 批量激活所有加载的应用
                 onMsgUpdate(log { "Activating all loaded apps..." })
                 log { "CloudEntity info: name='${cloudEntity.name}', remote='${cloudEntity.remote}'" }
-                log { "Query parameters: cloud=$cloud, backupDir=${cloudEntity.remote}" }
-                val loadedApps = packageDao.queryPackages(OpType.RESTORE, cloud, cloudEntity.remote)
+                log { "Query parameters: cloud=$cloud, backupDir=${cloudEntity.remoteKey}" }
+                val loadedApps = packageDao.queryPackages(OpType.RESTORE, cloud, cloudEntity.remoteKey)
                 log { "Found ${loadedApps.size} apps to activate" }
                 loadedApps.forEach { app ->
                     app.extraInfo.activated = true
@@ -1193,12 +1193,12 @@ class PackageRepository @Inject constructor(
     suspend fun reloadFilesFromCloud12x(cloud: String, onMsgUpdate: suspend (String) -> Unit) {
         runCatching {
             cloudRepository.withClient(cloud) { client, cloudEntity ->
-                log { "Cleaning up old file records for cloud: $cloud, backupDir: ${cloudEntity.remote}" }
-                val oldFiles = mediaDao.query(OpType.RESTORE, cloud, cloudEntity.remote)
+                log { "Cleaning up old file records for cloud: $cloud, backupDir: ${cloudEntity.remoteKey}" }
+                val oldFiles = mediaDao.query(OpType.RESTORE, cloud, cloudEntity.remoteKey)
                 oldFiles.forEach { mediaDao.delete(it.id) }
                 log { "Deleted ${oldFiles.size} old file records" }
                 onMsgUpdate(log { "Reloading..." })
-                val filesDir = pathUtil.getCloudRemoteFilesDir(cloudEntity.remote)
+                val filesDir = pathUtil.getCloudRemoteFilesDir(cloudEntity.remoteKey)
                 log { "Files directory: $filesDir" }
                 val pathList = client.walkFileTree(filesDir)
                 val typedPathSet = mutableSetOf<String>()
@@ -1257,7 +1257,7 @@ class PackageRepository @Inject constructor(
                                     p?.extraInfo?.existed = true
                                     p?.extraInfo?.activated = false
                                     p?.indexInfo?.cloud = cloud
-                                    p?.indexInfo?.backupDir = cloudEntity.remote
+                                    p?.indexInfo?.backupDir = cloudEntity.remoteKey
                                 }
                                 onMsgUpdate(log { "Config is reloaded from json." })
                             }
@@ -1270,7 +1270,7 @@ class PackageRepository @Inject constructor(
                                 compressionType = CompressionType.TAR,
                                 preserveId = if (mainBackup) 0L else preserveId,
                                 cloud = cloud,
-                                backupDir = cloudEntity.remote
+                                backupDir = cloudEntity.remoteKey
                             ),
                             mediaInfo = MediaInfo(
                                 path = "",
@@ -1312,7 +1312,7 @@ class PackageRepository @Inject constructor(
                             preserveId = mediaEntity.indexInfo.preserveId,
                             name = mediaEntity.indexInfo.name,
                             cloud = cloud,
-                            backupDir = cloudEntity.remote
+                            backupDir = cloudEntity.remoteKey
                         )
 
                         // 如果存在,使用现有 ID
@@ -1321,7 +1321,7 @@ class PackageRepository @Inject constructor(
                         }
 
                         // 数据库写入(只执行一次)
-                        log { "Attempting to upsert media: ${mediaEntity.indexInfo.name}, id: ${mediaEntity.id}, cloud: '$cloud', backupDir: '${cloudEntity.remote}'" }
+                        log { "Attempting to upsert media: ${mediaEntity.indexInfo.name}, id: ${mediaEntity.id}, cloud: '$cloud', backupDir: '${cloudEntity.remoteKey}'" }
                         runCatching {
                             mediaDao.upsert(mediaEntity)
                             log { "Successfully upserted media: ${mediaEntity.indexInfo.name}" }
@@ -1346,8 +1346,8 @@ class PackageRepository @Inject constructor(
 
                 // 批量激活所有加载的文件
                 onMsgUpdate(log { "Activating all loaded files..." })
-                log { "Query parameters for files: cloud=$cloud, backupDir=${cloudEntity.remote}" }
-                val loadedFiles = mediaDao.query(OpType.RESTORE, cloud, cloudEntity.remote)
+                log { "Query parameters for files: cloud=$cloud, backupDir=${cloudEntity.remoteKey}" }
+                val loadedFiles = mediaDao.query(OpType.RESTORE, cloud, cloudEntity.remoteKey)
                 log { "Found ${loadedFiles.size} files to activate" }
                 loadedFiles.forEach { file ->
                     file.extraInfo.activated = true

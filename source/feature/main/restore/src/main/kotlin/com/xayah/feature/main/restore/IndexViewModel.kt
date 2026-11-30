@@ -92,7 +92,7 @@ class IndexViewModel @Inject constructor(
 
                     StorageMode.Cloud -> when {
                         (state.cloudEntity == null) -> listOf()
-                        else -> pkgRepo.queryPackages(OpType.RESTORE, state.cloudEntity.name, state.cloudEntity.remote)
+                        else -> pkgRepo.queryPackages(OpType.RESTORE, state.cloudEntity.name, state.cloudEntity.remoteKey)
                     }
                 })
                 var bytes = 0.0
@@ -108,7 +108,7 @@ class IndexViewModel @Inject constructor(
 
                     StorageMode.Cloud -> when {
                         (state.cloudEntity == null) -> listOf()
-                        else -> mediaRepo.query(OpType.RESTORE, state.cloudEntity.name, state.cloudEntity.remote)
+                        else -> mediaRepo.query(OpType.RESTORE, state.cloudEntity.name, state.cloudEntity.remoteKey)
                     }
                 })
                 var bytes = 0.0
@@ -174,7 +174,7 @@ class IndexViewModel @Inject constructor(
                                         target = Target.Files,
                                         opType = OpType.RESTORE,
                                         cloudName = state.cloudEntity.name.encodeURL(),
-                                        backupDir = state.cloudEntity.remote.encodeURL()
+                                        backupDir = state.cloudEntity.remoteKey.encodeURL()
                                     )
                                 )
                             }
