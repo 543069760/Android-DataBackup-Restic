@@ -18,6 +18,8 @@
     <item name="update_available" type="string" />
     <item name="no_browser" type="string" />
     <item name="download" type="string" />
+    <item name="download_github" type="string" />
+    <item name="download_cnb" type="string" />
     <item name="changelog" type="string" />
     <item name="args_update_from" type="string" />
     <item name="history" type="string" />

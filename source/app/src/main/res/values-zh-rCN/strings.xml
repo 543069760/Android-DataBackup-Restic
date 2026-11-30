@@ -343,6 +343,8 @@
     <string name="kill_app_options_desc">备份应用前行为</string>
     <string name="language">语言</string>
     <string name="download">下载</string>
+    <string name="download_github">下载（GITHUB）</string>
+    <string name="download_cnb">下载（CNB（中国））</string>
     <string name="changelog">更新日志</string>
     <string name="args_update_from">你可以从%1$s版本更新到%2$s版本</string>
     <string name="no_item_selected">没有选中任何数据项</string>

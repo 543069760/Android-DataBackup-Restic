@@ -357,6 +357,8 @@
     <string name="kill_app_options_desc">Behavior before backup</string>
     <string name="language">Language</string>
     <string name="download">Download</string>
+    <string name="download_github">Download (GitHub)</string>
+    <string name="download_cnb">Download (CNB China)</string>
     <string name="changelog">Changelog</string>
     <string name="args_update_from">You can update from version %1$s to version %2$s</string>
     <string name="no_item_selected">No item selected</string>

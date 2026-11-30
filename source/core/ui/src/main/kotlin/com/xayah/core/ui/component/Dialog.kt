@@ -2,6 +2,8 @@ package com.xayah.core.ui.component
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import com.xayah.core.ui.R
 import com.xayah.core.ui.material3.AlertDialog
 import com.xayah.core.ui.material3.Surface
+import com.xayah.core.ui.model.DialogAction
 import com.xayah.core.ui.model.DialogCheckBoxItem
 import com.xayah.core.ui.model.DialogRadioItem
 import com.xayah.core.ui.theme.ThemedColorSchemeKeyTokens
@@ -106,6 +109,58 @@ class DialogState {
                             dismiss()
                             continuation.resume(Pair(DismissState.CANCEL, initialState))
                         })
+                    },
+                    title = { Text(text = title) },
+                    icon = icon?.let { { Icon(imageVector = icon, contentDescription = null) } },
+                    text = {
+                        block(uiState)
+                    },
+                    textHorizontalPadding = contentHorizontalPadding,
+                )
+            }
+        }
+    }
+
+    /**
+     * Return **Pair<Int, T>**.
+     *
+     * 按 [actions] 的顺序渲染多个底部动作按钮，返回被点击按钮在 [actions] 里的下标；
+     * 点击外部或按返回键关闭时返回 **-1**。
+     *
+     * 用于两个以上动作的对话框（例如「更新日志 / 下载(CNB) / 下载(GitHub)」）。
+     */
+    @OptIn(ExperimentalLayoutApi::class)
+    suspend fun <T> openWithActions(
+        initialState: T,
+        title: String,
+        actions: List<DialogAction>,
+        icon: ImageVector? = null,
+        contentHorizontalPadding: Boolean = true,
+        block: @Composable (MutableState<T>) -> Unit,
+    ): Pair<Int, T> {
+        return suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { dismiss() }
+            content = {
+                val uiState = remember { mutableStateOf(initialState) }
+                AlertDialog(
+                    onDismissRequest = {
+                        dismiss()
+                        continuation.resume(Pair(-1, initialState))
+                    },
+                    confirmButton = {
+                        // 三个及以上按钮一行放不下时自动折行，顺序即 actions 顺序
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            actions.forEachIndexed { index, action ->
+                                TextButton(text = action.text, onClick = {
+                                    dismiss()
+                                    continuation.resume(Pair(index, uiState.value))
+                                })
+                            }
+                        }
                     },
                     title = { Text(text = title) },
                     icon = icon?.let { { Icon(imageVector = icon, contentDescription = null) } },

@@ -39,4 +39,5 @@ data class Release(
  */
 data class Asset(
     @SerializedName("browser_download_url") val url: String = "",
+    @SerializedName("name") val name: String = "",
 )
