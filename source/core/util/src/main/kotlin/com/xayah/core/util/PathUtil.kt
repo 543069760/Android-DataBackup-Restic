@@ -71,6 +71,38 @@ class PathUtil @Inject constructor(
         fun getPackageObbDir(userId: Int): String = "${getDataMediaDir()}/${userId}/Android/obb"
         fun getPackageMediaDir(userId: Int): String = "${getDataMediaDir()}/${userId}/Android/media"
 
+        /** 用户可见的内部存储根（FUSE 视图），也是 DB、配置与选择器里的唯一口径。 */
+        private const val EMULATED_ROOT = "/storage/emulated"
+
+        /**
+         * 把 `/storage/emulated/<uid>/...` 映射到它的真实目录视图 `/data/media/<uid>/...`。
+         *
+         * 二者指向同一份数据：前者经 FUSE（MediaProvider）转发，后者是 `/data` 上的真实目录。
+         * 实测 FUSE 会在 `close()`（release + flush）阶段把写回错误以 EIO 上报——`tarCode=2`、
+         * `fedBytes == totals` 却整批判失败的那种故障。
+         *
+         * **只给读用**：备份时 tar 的 `-C` 与 `exists`/`calculateSize` 走这个视图以绕开 FUSE。
+         * 恢复仍必须写 FUSE 视图，否则 MediaStore 不会收录新文件，相册/音乐里看不到。
+         *
+         * 边界（任一不满足即原样返回）：
+         * - `/mnt/media_rw/XXXX-XXXX/...`（外置卡 / OTG）本就是 vfat/exfat 直读，没有 FUSE 这层；
+         * - `/data/...`、`/proc/1/root/...` 等非 emulated 路径；
+         * - 幂等：已经是 `/data/media/<uid>/...` 时不会二次替换；
+         * - 只替换前缀，尾部原样保留，不做 `..` 规范化，不改动既有语义。
+         */
+        fun toDirectMediaPath(path: String): String {
+            if (path.isEmpty()) return path
+            val prefix = "$EMULATED_ROOT/"
+            if (path.startsWith(prefix).not()) return path
+            val rest = path.substring(prefix.length)
+            val separator = rest.indexOf('/')
+            // 只有 uid 段才映射（"/storage/emulated/0" 本身没有尾部子路径，保持原样）。
+            if (separator <= 0) return path
+            val uid = rest.substring(0, separator)
+            if (uid.toIntOrNull() == null) return path
+            return "${getDataMediaDir()}/$uid/${rest.substring(separator + 1)}"
+        }
+
         fun getPackageIconRelativePath(packageName: String): String = "${packageName}.png"
         fun getPackageAdaptiveIconRelativePath(packageName: String): String = "adaptive@${getPackageIconRelativePath(packageName)}"
         fun getConfigsRelativeDir(): String = ConfigsRelativeDir

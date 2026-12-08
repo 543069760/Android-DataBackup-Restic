@@ -101,6 +101,30 @@ class MediumBackupUtil @Inject constructor(
     // -b 2048：与 app 侧同口径，1MB record 对齐 1M pipe。媒体仍不带 --xattrs（OTG/FUSE 不支持）。
     private val tarHeader = arrayOf("tar", "--totals", "-b", "2048")
 
+    /**
+     * 备份读取源的「直读视图」：`/storage/emulated/<uid>/...` → `/data/media/<uid>/...`。
+     *
+     * FUSE 在 `close()`（release + flush）阶段会把写回错误以 EIO 上报，导致 tar 读完全部
+     * 数据后仍以 `tarCode=2` 失败（实测 5.4GB 的 Download 目录：`fedBytes == totals` 却
+     * 整批判失败）。绕开 FUSE 只影响「怎么读」，归档内的相对路径仍由 `-C <srcDir> --
+     * <fileName>` 决定，所以快照内容、恢复侧与 DB 口径都不变。
+     *
+     * 直读视图不可达时退回 FUSE 原路径：部分 ROM 的 su 域 stat 不到 `/data/media`
+     * （见 RootDeathHeartbeat 里同类的 SELinux 陷阱），不能让这层优化把本来能备份的
+     * 场景变成 Not exist。
+     */
+    private suspend fun MediaEntity.directSrc(): String {
+        val primary = mediaInfo.path
+        val direct = PathUtil.toDirectMediaPath(primary)
+        if (direct == primary) return primary
+        if (rootService.exists(direct)) {
+            if (direct != primary) log { "Direct read: $direct (bypassing FUSE)" }
+            return direct
+        }
+        log { "Direct read unavailable, falling back to $primary" }
+        return primary
+    }
+
     suspend fun backupMedia(
         m: MediaEntity,
         t: TaskDetailMediaEntity,
@@ -115,14 +139,15 @@ class MediumBackupUtil @Inject constructor(
         val dst = mediaRepository.getArchiveDst(dstDir = dstDir, ct = ct)
         var isSuccess = true
         val out = mutableListOf<String>()
-        val src = m.path
+        // 读取侧统一走直读视图（/data/media/<uid>），避开 FUSE 在 close() 阶段的 EIO。
+        val src = m.directSrc()
         val srcDir = PathUtil.getParentPath(src)
 
         // Check the existence of origin path.
         rootService.exists(src).also {
             if (it.not()) {
                 isSuccess = false
-                out.add(log { "Not exist: $src" })
+                out.add(log { "Not exist: ${m.path}" })
                 t.updateInfo(state = OperationState.ERROR, log = out.toLineString())
                 return@run ShellResult(code = -1, input = listOf(), out = out)
             }
@@ -186,7 +211,8 @@ class MediumBackupUtil @Inject constructor(
         log { "Preparing ${DataType.MEDIA_MEDIA.type} argv..." }
 
         val out = mutableListOf<String>()
-        val src = m.path
+        // 读取侧统一走直读视图（/data/media/<uid>），避开 FUSE 在 close() 阶段的 EIO。
+        val src = m.directSrc()
         val srcDir = PathUtil.getParentPath(src)
         val fileName = PathUtil.getFileName(src)
 
@@ -199,7 +225,7 @@ class MediumBackupUtil @Inject constructor(
 
         // 源存在性检查
         if (rootService.exists(src).not()) {
-            out.add(log { "Not exist: $src" })
+            out.add(log { "Not exist: ${m.path}" })
             t.updateInfo(state = OperationState.ERROR, log = out.toLineString())
             return@run ArgvResult.Error(out)
         }
