@@ -73,16 +73,30 @@ gh workflow run cnb-mirror.yml --ref <branch> \
 
 ## 二、分支映射（重要）
 
-| GitHub | CNB | 原因 |
+| GitHub | CNB | 说明 |
 | --- | --- | --- |
-| `rustic-jni`（GitHub 默认分支） | `main` | CNB 默认分支被锁在 `main` 且**无 API 可改**，只能让它承载主分支 |
-| `rustic-jni` | `rustic-jni` | 保留原名，方便对照 |
+| `rustic-jni`（GitHub 默认分支） | `rustic-jni`（CNB 默认分支） | 同名直映，不做任何改名 |
 | `s3` | `s3` | 另一条主线 |
 
-GitHub 侧**没有** `main` 分支，默认分支是 `rustic-jni`（`git ls-remote --symref origin HEAD`
-返回 `ref: refs/heads/rustic-jni HEAD`）。注意本地 `git branch -r` 里 `origin/HEAD -> origin/s3`
-是陈旧的 remote-tracking 缓存，**不要**据此判断。如果以后 GitHub 改了默认分支名，
-同步修改 workflow 里的 `mirror_branch` 三行。
+两侧完全一致：只有 `rustic-jni` 与 `s3`，**都没有 `main`**。
+
+GitHub 侧默认分支是 `rustic-jni`（`git ls-remote --symref origin HEAD` 返回
+`ref: refs/heads/rustic-jni HEAD`）。注意本地 `git branch -r` 里
+`origin/HEAD -> origin/s3` 是陈旧的 remote-tracking 缓存，**不要**据此判断。
+
+### 曾经的 main 与它为何被删掉
+
+最初 CNB 仓库的默认分支是 `main`，且当时判断「平台锁定不可改」，所以 workflow
+里额外有一条 `mirror_branch rustic-jni main`，把 `rustic-jni` 同时写成 CNB 的
+`main`。为了与 GitHub 保持一致，用户在 CNB 网页删掉了 `main`，**默认分支随即
+自动落到 `rustic-jni`**——所谓锁定并不成立。因此：
+
+- workflow 已删除写 `main` 的那一行，否则每次 push 都会把 `main` 重新建出来
+- 历史上被重建的 `main` 已用 `DELETE /-/git/branches/main` 清掉（实测 HTTP 200）
+- 当前 `git ls-remote --symref HEAD` = `ref: refs/heads/rustic-jni HEAD`，
+  分支列表只有 `rustic-jni` / `s3`
+
+如果以后要改默认分支，直接在 CNB 网页删掉旧的默认分支即可，无需改 workflow。
 
 ## 首次镜像实测
 
@@ -90,7 +104,7 @@ GitHub 侧**没有** `main` 分支，默认分支是 `rustic-jni`（`git ls-remo
 
 | 步骤 | 结果 |
 | --- | --- |
-| 推 3 个分支 | exit 0，`main` 从旧的 `7fd9aa0` 强制更新到 `ab4a7273` |
+| 推 2 个分支（rustic-jni / s3） | exit 0 |
 | 推 249 个 tag + 307 MiB 历史 | exit 0，**54 秒** |
 | CNB 侧核对 | 249 个 tag 与本地集合**逐一相同**，无差异 |
 
@@ -174,9 +188,14 @@ POST <verify_url>
 
 ## 五、必须记住的坑
 
-1. **默认分支 = 空仓库第一次 push 的那个分支，且没有任何 API 能改。**
-   `/{slug}/-/settings` 是**组织级**接口。空仓库第一次推送必须推 `main`，否则永久锁死。
-   本仓库已由用户在 CNB 网页手动切到 `main`，所以 workflow 里把 `rustic-jni` 也写到 `main`。
+1. **默认分支删掉后会自动落到剩下的某个分支，并非不可改。**
+   早期判断是「默认分支 = 空仓库第一次 push 的分支，且没有任何 API 能改」，
+   实测不成立：本仓库在 CNB 网页删掉 `main` 之后，默认分支自动变成 `rustic-jni`
+   （`git ls-remote --symref HEAD` 返回 `ref: refs/heads/rustic-jni HEAD`）。
+   所以不存在「永久锁死」，也不需要在 workflow 里额外维护一个 `main` 别名。
+   补充：`/{slug}/-/settings` 是**组织级**接口，用仓库级令牌访问会返回
+   `errcode 10023 The token's authorization scope does not match this request`，
+   判断默认分支请用 `git ls-remote --symref`，不要指望这个接口。
 2. **删 Release 不会连带删 tag。** 删完 `releases` 变 `[]`，tag 仍在。滚动清理只删 Release，
    tag 故意保留（tag 是代码版本标记）。
 3. **建 tag 的字段是 `{"name","target"}`**，传 `tag_name`/`ref` 会报
@@ -212,7 +231,7 @@ POST <verify_url>
 | 建 Release 400 `target_commitish is required` | body 少了该字段 |
 | 建 Release 400/404 | tag 还没推到 CNB，`mirror` job 失败或未跑 |
 | 附件 404 | 用错了 `/-/releases/{id}/assets` 路径，改用三步流程 |
-| `reject to delete default branch main` | 正常，`main` 是默认分支不可删 |
+| `reject to delete default branch rustic-jni` | 正常，删当前默认分支会被拒；先把另一个分支设为默认再删，或直接在网页改默认分支 |
 
 ## 八、令牌轮换
 

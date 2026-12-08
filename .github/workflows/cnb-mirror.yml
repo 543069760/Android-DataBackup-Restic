@@ -3,9 +3,14 @@ name: Mirror to CNB
 # 把代码与发布物镜像到 CNB（cnb.cool / AndroidDataBackupRestic/Android-DataBackup-Restic）。
 # 接口细节与踩坑记录见 docs/cnb-mirror.md。
 #
-# 说明：GitHub 侧没有 main 分支（默认是 rustic-jni），而 CNB 侧默认分支被平台
-# 锁定为 main 且没有任何 API 可以修改，所以这里把 rustic-jni 同时写成
-# CNB 的 main 与 rustic-jni，保证 CNB 首页看到的就是主开发分支。
+# 说明：GitHub 侧没有 main 分支（默认是 rustic-jni），CNB 侧也保持一致——
+# 只镜像 GitHub 上真实存在的 rustic-jni 与 s3，不再额外造一个 main。
+#
+# 历史：最初 CNB 的默认分支是 main，平台文档称「默认分支不可改」，所以曾经
+# 把 rustic-jni 同时写成 CNB 的 main。实测该限制并不成立：在 CNB 网页删掉
+# main 之后，默认分支会自动落到 rustic-jni（git ls-remote --symref HEAD
+# 返回 ref: refs/heads/rustic-jni HEAD）。因此这里删掉了写 main 的逻辑，
+# 否则每次 push 都会把已经删掉的 main 重新建出来，与 GitHub 不一致。
 
 on:
   push:
@@ -20,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       mirror_branches:
-        description: "镜像 rustic-jni / s3 分支（rustic-jni 同时写成 CNB 默认分支 main）"
+        description: "镜像 rustic-jni / s3 分支（与 GitHub 一致，不创建 main）"
         type: boolean
         default: true
       mirror_tags:
@@ -128,7 +133,6 @@ jobs:
 
           if [ "${DO_BRANCHES}" = "true" ]; then
             mirror_branch rustic-jni rustic-jni
-            mirror_branch rustic-jni main      # CNB 默认分支（被平台锁定，不可改）
             mirror_branch s3 s3
           fi
 
