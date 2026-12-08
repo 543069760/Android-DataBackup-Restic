@@ -25,7 +25,51 @@ Actions → Mirror to CNB → Run workflow
   mirror_release  = false      # 首次先别拉 APK，几百 MB
 ```
 
-之后 `push` 到 `rustic-jni` / `s3`、推 `v*` tag、发布 GitHub Release 都会自动镜像。
+之后 `push` 到 `rustic-jni` / `s3`、推 `v*` tag 都会自动镜像。
+
+**Release 不会自动触发，必须靠 build-jni 显式 dispatch。** 原因见下节。
+
+## 一·五、为什么 Release 要显式 dispatch
+
+`on: release: published` 在这条链路上**永远不会触发**。
+
+GitHub 官方规则（[Triggering a workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow)）：
+
+> When you use the repository's `GITHUB_TOKEN` to perform tasks, events triggered by
+> the `GITHUB_TOKEN` will not create a new workflow run, with the following exceptions:
+> `workflow_dispatch` and `repository_dispatch` events always create workflow runs.
+
+`.github/workflows/build-jni.yaml` 的 Release 是 `softprops/action-gh-release` 配
+`secrets.GITHUB_TOKEN` 创建的，属于「GITHUB_TOKEN 产生的事件」，所以：
+
+- `release: published` 不会触发 `cnb-mirror.yml`
+- 新建 tag 引起的 `push: tags` **同样不会触发**（tag 也是 GITHUB_TOKEN 打的）
+
+结果是每次构建完都得手动点一次同步。现在 `build-jni.yaml` 末尾加了
+**`Trigger CNB mirror`** 步骤，Release 创建成功后主动调：
+
+```bash
+gh workflow run cnb-mirror.yml --ref <branch> \
+  -f mirror_branches=false \
+  -f mirror_tags=true \
+  -f mirror_release=true \
+  -f release_tag=v<name>.<code> \
+  -f asset_scope=all
+```
+
+要点：
+
+- **`mirror_tags` 必须为 true**。CNB 建 Release 要求 tag 已在 CNB 仓库里，否则
+  报 `target_commitish` / 404；而该 tag 同样是 GITHUB_TOKEN 打的，不会走 `push` 链路。
+  `mirror` job 先 force push tag，`release` job 通过 `needs: mirror` 保证顺序。
+- `mirror_branches=false`：代码同步由 push 链路负责，这里不重复推 307 MiB 历史。
+- `asset_scope=all`：让 CNB 上的 8 个 APK 与 GitHub 完全一致。只想要 arm64 可在
+  运行 Build (JNI) 时把 `cnb_asset_scope` 改成 `arm64`。
+- `actions: write` 权限：Build (JNI) 的 job 需要它才能 dispatch 另一个 workflow。
+- 想临时不镜像，跑 Build (JNI) 时把 `cnb_mirror` 设为 false。
+
+注意 `gh workflow run` 用的是 `--ref <构建分支>`，所以 dispatch 时读的
+`cnb-mirror.yml` 是该分支上的版本；本仓库默认分支就是 `rustic-jni`，与发布分支一致。
 
 ## 二、分支映射（重要）
 

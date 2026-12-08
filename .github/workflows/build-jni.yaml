@@ -31,6 +31,21 @@ on:
         description: 'Version Name (留空自动联动 Release Type：release → 3.0.1-Rustic-JNI，pre-release → 3.0.1-Rustic-JNI-Pre)'
         required: false
         default: ''
+      cnb_mirror:
+        description: '构建完成后自动镜像到 CNB'
+        type: boolean
+        required: false
+        default: true
+      cnb_asset_scope:
+        description: 'CNB 附件范围 (all = 8 个 APK 全量，约 467MB；arm64 = 只传 2 个，约 107MB)'
+        type: choice
+        options:
+          - all
+          - arm64
+          - armv7
+          - none
+        required: false
+        default: 'all'
 
 jobs:
   build:
@@ -38,6 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write          # 构建完成后 dispatch cnb-mirror（GITHUB_TOKEN 建的 release 不会自动触发它）
     timeout-minutes: 90
     env:
       # 稳定版基础版本名；pre-release 在其后追加 -Pre。手动填 Version Name 时以手动值为准。
@@ -368,3 +384,41 @@ jobs:
             All ABIs in this build share the same Version Code.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # ── 构建完成后自动镜像到 CNB ────────────────────────────────────────
+      # 为什么必须显式 dispatch：上面的 Release 由 softprops/action-gh-release
+      # 用 secrets.GITHUB_TOKEN 创建，而 GitHub 规定「由 GITHUB_TOKEN 产生的事件
+      # 不会再触发新的 workflow run」（workflow_dispatch / repository_dispatch 除外）。
+      # 所以 cnb-mirror.yml 上的 on:release:published 与 on:push:tags 都不会被
+      # 这条链路触发，只能在这里主动 dispatch，否则每次都要手动点一次同步。
+      #
+      # mirror_tags 必须为 true：新建的 tag 同样是 GITHUB_TOKEN 建的，也不会有
+      # push 事件，CNB 上就没有这个 tag；而 CNB 建 Release 要求 tag 已存在，
+      # 否则报 target_commitish / 404。mirror job 先推 tag，release job 依赖它。
+      #
+      # mirror_branches 关掉：代码同步由 push 事件那条链路负责，这里不重复推历史。
+      - name: Trigger CNB mirror
+        if: ${{ github.event.inputs.cnb_mirror != 'false' && success() }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ github.event.inputs.branch }}
+          TAG: v${{ steps.calc_version.outputs.name }}.${{ steps.calc_version.outputs.code }}
+          ASSET_SCOPE: ${{ github.event.inputs.cnb_asset_scope }}
+        run: |
+          set -euo pipefail
+          SCOPE="${ASSET_SCOPE:-all}"
+
+          # tag 已由上一步的 release action 推到 GitHub，mirror job 的
+          # `git fetch --tags --force origin` 能拿到，再 force push 到 CNB。
+          # asset_scope 默认 all，保证 CNB 上 8 个 APK 与 GitHub 一致。
+          gh workflow run cnb-mirror.yml \
+            --ref "${BRANCH}" \
+            -f mirror_branches=false \
+            -f mirror_tags=true \
+            -f mirror_release=true \
+            -f release_tag="${TAG}" \
+            -f asset_scope="${SCOPE}"
+
+          echo "dispatched cnb-mirror.yml: tag=${TAG} asset_scope=${SCOPE}"
+          echo "查看进度: https://github.com/${GITHUB_REPOSITORY}/actions/workflows/cnb-mirror.yml"
