@@ -61,6 +61,17 @@ class DetailsViewModel @Inject constructor(
     private val isProtecting: MutableStateFlow<Boolean> = MutableStateFlow(false)
     // 添加 protectProgress 状态
     private val protectProgress: MutableStateFlow<String?> = MutableStateFlow(null)
+    /**
+     * 目标应用所属用户的 CE 存储是否处于锁定态。
+     *
+     * 这是「统计能不能信」的前置条件，而不是一个附属信息：FBE 锁定期间
+     * /data/user/<id> 整块不可读，逐目录扫描只能扫到空目录，得出的合计必然接近 0，
+     * 与系统统计一比就是几十个百分点的「误差」——那个红色胶囊完全是假警报。
+     * 所以必须先判 CE，再决定要不要统计、要不要画胶囊。
+     *
+     * 主用户（userId 0）恒为 false：它在系统启动时即解锁，不存在这个场景。
+     */
+    private val isCeLocked: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     companion object {
         private const val TAG = "DetailsViewModel"
@@ -80,8 +91,9 @@ class DetailsViewModel @Inject constructor(
                 isProtecting,
                 protectProgress,  // 添加这个
                 labelsRepo.getLabelsFlow(),
-                labelsRepo.getAppRefsFlow()
-            ) { app, isRefreshing, isProtecting, protectProgress, labels, refs ->
+                labelsRepo.getAppRefsFlow(),
+                isCeLocked,
+            ) { app, isRefreshing, isProtecting, protectProgress, labels, refs, isCeLocked ->
                 if (app != null) {
                     Success.App(
                         uuid = UUID.randomUUID(),
@@ -89,6 +101,7 @@ class DetailsViewModel @Inject constructor(
                         isProtecting = isProtecting,
                         protectProgress = protectProgress,  // 添加这个
                         labels = labels,
+                        isCeLocked = isCeLocked,
                         app = app,
                         refs = refs.filter { ref ->
                             labels.find { it.label == ref.label } != null &&
@@ -142,6 +155,16 @@ class DetailsViewModel @Inject constructor(
             when (uiState.value) {
                 is Success.App -> {
                     val state: Success.App = uiState.value.castTo()
+                    // 先判 CE 再决定是否统计：锁定期间 /data/user/<id> 不可读，
+                    // 扫出来的合计只是「扫得到的那部分」，写进 DB 会把上一次的有效值覆盖成
+                    // 一个偏小的假数据，界面上的误差胶囊也会因此误报。
+                    // 状态写回流里驱动 UI 显示「未解锁」提示，解锁后重新进入页面即恢复统计。
+                    val locked = isTargetUserCeLocked(state.app)
+                    isCeLocked.emit(locked)
+                    if (locked) {
+                        log { "CE locked for user ${state.app.userId}, skip size calculation (${state.app.packageName})" }
+                        return@launchOnDefault
+                    }
                     when (state.app.indexInfo.opType) {
                         OpType.BACKUP -> {
                             isRefreshing.emit(true)
@@ -186,6 +209,23 @@ class DetailsViewModel @Inject constructor(
                 else -> {}
             }
         }
+    }
+
+    /**
+     * 判定目标应用所属用户是否处于 FBE 锁定态。
+     *
+     * 口径与备份/恢复 Setup 页（`queryLockedUserIds`）保持一致：
+     * 主用户（userId 0）在系统启动时即已解锁，直接返回 false，不调用底层；
+     * 其余用户交给 `isUserUnlocked`，它同时覆盖「分身/工作资料被系统 stopped」与
+     * 「真正 CE 未解密」两种情况——两者对本页的处理相同：都不可读，都不统计。
+     *
+     * 失败（Binder 异常等）时按「未锁定」处理：宁可让统计跑一次并在失败时保留旧值，
+     * 也不要把一次探测失败变成常驻的「未解锁」提示。
+     */
+    private suspend fun isTargetUserCeLocked(app: PackageEntity): Boolean {
+        val userId = app.userId
+        if (userId == 0) return false
+        return runCatching { !rootService.isUserUnlocked(userId) }.getOrElse { false }
     }
 
     fun setDataStates(id: Long, dataStates: PackageDataStates) {
@@ -407,6 +447,8 @@ sealed interface DetailsUiState {
             override val isProtecting: Boolean,
             override val protectProgress: String?,  // 添加这个字段
             override val labels: List<LabelEntity>,
+            /** 目标用户的 CE 存储是否锁定；true 时统计与误差胶囊都不可信（见 [DetailsViewModel.isCeLocked]）。 */
+            val isCeLocked: Boolean = false,
             val app: PackageEntity,
             val refs: List<LabelAppCrossRefEntity>,
         ) : Success(uuid, isRefreshing, isProtecting, protectProgress, labels)

@@ -256,6 +256,10 @@
     <string name="stats_deviation_normal">正常</string>
     <string name="stats_deviation_attention">注意完整性</string>
     <string name="stats_deviation_desc">系统统计由 installd 汇总（APK + 数据），采样时刻与本页逐目录扫描不同；软链接、硬链接与稀疏文件的计入方式也有差异，且应用运行中数据仍在变化，所以相差一点属于正常。胶囊显示的是实际差值，只有差值明显超出本应用的正常范围时才会变红（超过应用体积的 5%，但不低于 64 MB、也不高于 1 GB）。</string>
+    <string name="ce_locked_title">检测到系统分身应用</string>
+    <string name="ce_locked_message">该应用属于系统分身（用户 %1$d），当前处于未解锁状态，读不到它的数据，所以这里暂时不统计容量。请先进入系统分身解锁，回到主系统后再重新打开这个页面，数据就会自动统计出来。在此之前，下方显示的是上一次的结果或空值。</string>
+    <string name="ce_locked_stats_desc">该应用在系统分身里，分身当前未解锁，读不到应用数据。只有 APK 大小（存放在加密存储之外）是准确的；系统统计占用也不再对比，因为锁定状态下比较没有意义。进入分身解锁后重新打开本页即可统计。</string>
+    <string name="stats_unreadable_placeholder">--</string>
     <string name="necessary_preparations">必要准备</string>
     <string name="necessary_remaining_data_processing">必要的余下数据处理</string>
     <string name="save_icons">保存图标</string>

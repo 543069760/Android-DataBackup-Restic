@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.RemoveRedEye
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Update
@@ -80,6 +81,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import com.xayah.core.restic.ResticSnapshot
 import com.xayah.core.common.util.toLineString
+import com.xayah.core.model.DataType
 import com.xayah.core.model.OpType
 import com.xayah.core.model.database.LabelAppCrossRefEntity
 import com.xayah.core.model.database.LabelEntity
@@ -139,6 +141,17 @@ internal fun AppDetails(
     LaunchedEffect(uiState.app.id) {
         viewModel.loadSnapshotDetail(uiState.app)
     }
+    val dialogState = LocalSlotScope.current!!.dialogSlot
+    val ceLockedTitle = stringResource(id = R.string.ce_locked_title)
+    val ceLockedMessage = stringResource(id = R.string.ce_locked_message, uiState.app.userId)
+    // CE 锁定时统计不可信，进入页面即提示去解锁。只在该应用所属用户被锁定时弹，
+    // 主用户与已解锁的次级用户（含应用分身 profile.CLONE）都不会走到这里。
+    // key 取 isCeLocked：解锁后重新进入页面会重新探测，false → 不弹；再次锁定则再弹一次。
+    LaunchedEffect(uiState.isCeLocked) {
+        if (uiState.isCeLocked) {
+            dialogState.confirm(title = ceLockedTitle, text = ceLockedMessage)
+        }
+    }
     var isShow by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState()
     val onDismissRequest: () -> Unit = {
@@ -189,7 +202,7 @@ internal fun AppDetails(
 
         Spacer(Modifier.height(SizeTokens.Level12))
 
-        BackupParts(app = app, isCalculating = uiState.isRefreshing, onSetDataStates = onSetDataStates)
+        BackupParts(app = app, isCalculating = uiState.isRefreshing, isCeLocked = uiState.isCeLocked, onSetDataStates = onSetDataStates)
 
         Info(app = uiState.app, snapshotDetail = snapshotDetail)
 
@@ -552,16 +565,22 @@ private fun SingleChoiceSegmentedButtonRowScope.RestoreActions(
 }
 
 @Composable
-private fun BackupParts(app: PackageEntity, isCalculating: Boolean, onSetDataStates: (Long, PackageDataStates) -> Unit) {
+private fun BackupParts(app: PackageEntity, isCalculating: Boolean, isCeLocked: Boolean, onSetDataStates: (Long, PackageDataStates) -> Unit) {
     Title(title = stringResource(id = R.string.backup_parts)) {
-        DataChips(selections = app.dataStates, displayStats = app.displayStats, isCalculating = isCalculating) { type, selected ->
+        DataChips(
+            selections = app.dataStates,
+            displayStats = app.displayStats,
+            isCalculating = isCalculating,
+            unreadableTypes = if (isCeLocked) CE_LOCKED_UNREADABLE_TYPES else emptySet(),
+            unreadableText = stringResource(id = R.string.stats_unreadable_placeholder),
+        ) { type, selected ->
             onSetDataStates(app.id, type.setSelected(app.dataStates, selected.not()))
         }
         Spacer(Modifier.height(SizeTokens.Level12))
         // 上面六项是「逐个目录扫描」的结果，与系统「存储占用」不是一个数：
         // 系统那个是 installd 的 StorageStats（appBytes + dataBytes，不含 cacheBytes），
         // 与本页六项的口径不同，采样时刻也不同。两者并排给出，才不会拿单项去比总量而误判成「统计错了」。
-        StatsComparison(app = app, isCalculating = isCalculating)
+        StatsComparison(app = app, isCalculating = isCalculating, isCeLocked = isCeLocked)
         Spacer(Modifier.height(SizeTokens.Level12))
     }
 }
@@ -581,14 +600,22 @@ private fun BackupParts(app: PackageEntity, isCalculating: Boolean, onSetDataSta
  * 正在统计时（[isCalculating]）标题旁会转一个加载圈：此时 `displayStats` 是上一次的旧值甚至全 0，
  * 差值必然偏大，胶囊可能短暂变红 —— 这是中间态，统计完会自己刷新成正确判定，
  * 用加载圈明确告诉用户「数还没定」，不需要为这个瞬间单独做特殊处理。
+ *
+ * 但 [isCeLocked] 不是中间态：目标用户 CE 未解密时 /data/user/<id> 整块不可读，
+ * 逐目录扫描只能得到接近 0 的合计，与系统统计一比就是几十个百分点的「误差」。
+ * 这种情况下既不给胶囊也不给误差说明卡 —— 那个数字本身就是错的，画什么判定都是误导；
+ * 改为在原位置放一张「未解锁」说明卡，讲清为什么这里是未统计状态。
+ * 数值仍照常显示（APK 等在加密区之外，本来就准确），只是不再与系统统计做比较。
  */
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
-private fun StatsComparison(app: PackageEntity, isCalculating: Boolean) {
+private fun StatsComparison(app: PackageEntity, isCalculating: Boolean, isCeLocked: Boolean) {
     val ourBytes = app.displayStatsBytes
     val sysBytes = app.storageStatsBytes
     // 系统统计可能整块缺失（hidden API 被拒 / 未授权 PACKAGE_USAGE_STATS），此时不展示，避免出现「0 对比」。
     val hasSystemStats = sysBytes > 0
+    // 锁定时差值无意义，干脆不算：避免任何形式地把「扫不到」当成「扫出来是 0」。
+    val canCompare = hasSystemStats && !isCeLocked
     val diffBytes = (ourBytes - sysBytes).absoluteValue
     val isNormal = diffBytes <= statsDeviationToleranceBytes(sysBytes)
 
@@ -636,20 +663,59 @@ private fun StatsComparison(app: PackageEntity, isCalculating: Boolean) {
                         color = ThemedColorSchemeKeyTokens.Outline.value,
                         fontWeight = FontWeight.Normal,
                     )
-                    if (hasSystemStats) {
+                    if (canCompare) {
                         StatsDeviationChip(diffBytes = diffBytes, isNormal = isNormal)
                     }
                 }
             }
         }
     }
-    if (hasSystemStats) {
+    if (isCeLocked) {
+        // 锁定：系统统计那行也不给（同样是不可信的对照），只讲清原因。
+        StatsCeLockedCard()
+    } else if (hasSystemStats) {
         Clickable(
             title = stringResource(id = R.string.stats_system_total),
             value = sysBytes.formatSize(),
             readOnly = true,
         )
         StatsDeviationCard()
+    }
+}
+
+/**
+ * 目标用户 CE 锁定时的说明卡片（替换误差说明卡的同一位置）。
+ *
+ * 用 tertiary 容器而不是蓝色说明卡：蓝色在本 App 里表示「解释一个正常现象」，
+ * 而这里是「这一项暂时算不了」，需要一点警示感又不至于像报错。
+ * 不重复弹窗里的「去解锁」步骤，只说清「为什么这里是未统计状态」。
+ */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun StatsCeLockedCard() {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .paddingHorizontal(SizeTokens.Level24)
+            .padding(top = SizeTokens.Level12),
+        colors = CardDefaults.cardColors(containerColor = ThemedColorSchemeKeyTokens.TertiaryContainer.value),
+    ) {
+        Row(
+            modifier = Modifier.padding(SizeTokens.Level16),
+            horizontalArrangement = Arrangement.spacedBy(SizeTokens.Level12),
+        ) {
+            Icon(
+                modifier = Modifier.size(SizeTokens.Level20),
+                imageVector = Icons.Rounded.Lock,
+                contentDescription = null,
+                tint = ThemedColorSchemeKeyTokens.OnTertiaryContainer.value,
+            )
+            BodyMediumText(
+                modifier = Modifier.weight(1f),
+                text = stringResource(id = R.string.ce_locked_stats_desc),
+                color = ThemedColorSchemeKeyTokens.OnTertiaryContainer.value,
+            )
+        }
     }
 }
 
@@ -732,6 +798,19 @@ private fun StatsDeviationCard() {
         }
     }
 }
+
+/**
+ * CE 锁定期间真正读不到的类型。
+ *
+ * 只有 USER 与 USER_DE 在 `/data/user/<id>`、`/data/user_de/<id>` 下，属于 FBE 加密范围，
+ * 用户未解锁时整块不可读。其余四类都在加密区之外，锁定状态下照样能扫到：
+ * APK 在 `/data/app`，DATA / OBB / MEDIA 在 `/data/media/<id>/Android/` 之下（`srcDir` 的口径），
+ * 所以它们不给 `--`，避免把本来准确的数值也一起否定掉。
+ */
+private val CE_LOCKED_UNREADABLE_TYPES = setOf(
+    DataType.PACKAGE_USER,
+    DataType.PACKAGE_USER_DE,
+)
 
 /**
  * 判定「口径误差」可接受的容差（字节），随应用体积缩放。

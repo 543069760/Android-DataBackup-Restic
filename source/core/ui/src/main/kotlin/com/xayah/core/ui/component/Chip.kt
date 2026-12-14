@@ -447,7 +447,25 @@ fun RoundChip(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, labe
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-fun DataChips(selections: PackageDataStates, displayStats: PackageDataStats? = null, isCalculating: Boolean = false, onItemClick: (DataType, Boolean) -> Unit) {
+fun DataChips(
+    selections: PackageDataStates,
+    displayStats: PackageDataStats? = null,
+    isCalculating: Boolean = false,
+    /**
+     * 本次读不到的类型：副标题显示占位文案，而不是拿上一次的数据或 0 冒充。
+     *
+     * 典型场景是目标用户 CE 未解锁——/data/user/<id> 整块不可读，
+     * 六个 chip 里 USER / USER_DE 拿到的只是空目录或旧值。
+     * 显示 0.00 Bytes 会让人误以为「这个应用真的没有数据」，占位符才是诚实的表达。
+     *
+     * 只改副标题、不动 chip 本身：勾选状态仍然可以操作，因为「要不要备份这一项」
+     * 与「这一项现在能不能量出大小」是两件事。
+     */
+    unreadableTypes: Set<DataType> = emptySet(),
+    /** [unreadableTypes] 中各项的占位文案；由调用方提供，避免 core:ui 里硬编码业务话术。 */
+    unreadableText: String = "--",
+    onItemClick: (DataType, Boolean) -> Unit
+) {
     FlowRow(
         modifier = Modifier
             .fillMaxWidth()
@@ -469,14 +487,17 @@ fun DataChips(selections: PackageDataStates, displayStats: PackageDataStats? = n
 
         items.forEach {
             val selected = it.getSelected(selections)
+            val unreadable = it in unreadableTypes
             PackageDataChip(
                 modifier = Modifier.weight(1f),
                 dataType = it,
                 selected = selected,
-                subtitle = if (isCalculating)
-                    it.getDisplayStats(displayStats)?.toDouble()?.formatSize()?.let { size -> "$size${SymbolUtil.DOT}${stringResource(id = R.string.calculating)}" }
-                else
-                    it.getDisplayStats(displayStats)?.toDouble()?.formatSize()
+                // 读不到的项不给数值：既不是 0 也不是旧值，用占位符说明「这次没算到」。
+                subtitle = when {
+                    unreadable -> unreadableText
+                    isCalculating -> it.getDisplayStats(displayStats)?.toDouble()?.formatSize()?.let { size -> "$size${SymbolUtil.DOT}${stringResource(id = R.string.calculating)}" }
+                    else -> it.getDisplayStats(displayStats)?.toDouble()?.formatSize()
+                }
             ) {
                 onItemClick(it, selected)
             }

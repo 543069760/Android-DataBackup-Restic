@@ -44,6 +44,10 @@
     <item name="stats_deviation_normal" type="string" />
     <item name="stats_deviation_attention" type="string" />
     <item name="stats_deviation_desc" type="string" />
+    <item name="ce_locked_title" type="string" />
+    <item name="ce_locked_message" type="string" />
+    <item name="ce_locked_stats_desc" type="string" />
+    <item name="stats_unreadable_placeholder" type="string" />
 
     <item name="ic_rounded_person" type="drawable" />
     <item name="ic_rounded_acute" type="drawable" />
