@@ -17,6 +17,7 @@ import com.xayah.core.model.database.PackageEntity
 import com.xayah.core.model.database.TaskDetailPackageEntity
 import com.xayah.core.network.client.CloudClient
 import com.xayah.core.rootservice.service.RemoteRootService
+import com.xayah.core.rootservice.util.DataDirResolver
 import com.xayah.core.rootservice.ICallback
 import com.xayah.core.util.CpuCoreSampler
 import com.xayah.core.util.IconRelativeDir

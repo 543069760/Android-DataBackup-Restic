@@ -3,8 +3,14 @@ package com.xayah.feature.main.details
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -13,11 +19,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.outlined.DeleteForever
@@ -26,14 +35,19 @@ import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.RemoveRedEye
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Update
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded._123
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -59,6 +73,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.runtime.LaunchedEffect
@@ -72,18 +87,23 @@ import com.xayah.core.model.database.PackageDataStates
 import com.xayah.core.model.database.PackageDataStates.Companion.setSelected
 import com.xayah.core.model.database.PackageEntity
 import com.xayah.core.model.database.PackagePermission
+import com.xayah.core.model.util.formatSize
 import com.xayah.core.ui.component.ActionSegmentedButton
 import com.xayah.core.ui.component.AnimatedModalDropdownMenu
 import com.xayah.core.ui.component.BodyLargeText
+import com.xayah.core.ui.component.BodyMediumText
 import com.xayah.core.ui.component.BottomButton
 import com.xayah.core.ui.component.Clickable
 import com.xayah.core.ui.component.DataChips
 import com.xayah.core.ui.component.DropdownMenuItem
 import com.xayah.core.ui.component.HeadlineMediumText
+import com.xayah.core.ui.component.LabelSmallText
 import com.xayah.core.ui.component.LocalSlotScope
 import com.xayah.core.ui.component.ModalBottomSheet
 import com.xayah.core.ui.component.PackageIconImage
 import com.xayah.core.ui.component.Title
+import com.xayah.core.ui.component.TitleLargeText
+import com.xayah.core.ui.component.TitleSmallText
 import com.xayah.core.ui.component.confirm
 import com.xayah.core.ui.component.edit
 import com.xayah.core.ui.component.paddingHorizontal
@@ -95,6 +115,7 @@ import com.xayah.core.ui.token.SizeTokens
 import com.xayah.core.util.DateUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlin.math.absoluteValue
 
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
@@ -537,8 +558,210 @@ private fun BackupParts(app: PackageEntity, isCalculating: Boolean, onSetDataSta
             onSetDataStates(app.id, type.setSelected(app.dataStates, selected.not()))
         }
         Spacer(Modifier.height(SizeTokens.Level12))
+        // 上面六项是「逐个目录扫描」的结果，与系统「存储占用」不是一个数：
+        // 系统那个是 installd 的 StorageStats（appBytes + dataBytes，不含 cacheBytes），
+        // 与本页六项的口径不同，采样时刻也不同。两者并排给出，才不会拿单项去比总量而误判成「统计错了」。
+        StatsComparison(app = app, isCalculating = isCalculating)
+        Spacer(Modifier.height(SizeTokens.Level12))
     }
 }
+
+/**
+ * 把「六项合计（本应用逐目录扫描）」与「系统统计」并排展示，并给出两者的差值判定。
+ *
+ * 之前的界面只显示六项各自的数值，用户很容易拿单独的 USER 一项去比系统里整个应用的占用，
+ * 得出「少了 20GB」的错误结论。实测（微信 35GB 场景）六项合计与系统 dataBytes+cacheBytes
+ * 只差约 0.3%，差异来自口径而非漏算，所以把两个口径摆在一起说明。
+ *
+ * 判定用 [statsDeviationToleranceBytes]，胶囊跟在「扫描合计」的数值后面：
+ * 绿色是正常口径差异，红色说明差得太多，值得怀疑扫描不完整。
+ * 这里没有复用 `Clickable(title=..., value=..., trailingContent=...)`：那个重载把胶囊放在整行末尾，
+ * 会和标题抢宽度，把「扫描合计（全部内容）」压成两行。改成自己排版，标题独占一行、胶囊跟在数值后面。
+ *
+ * 正在统计时（[isCalculating]）标题旁会转一个加载圈：此时 `displayStats` 是上一次的旧值甚至全 0，
+ * 差值必然偏大，胶囊可能短暂变红 —— 这是中间态，统计完会自己刷新成正确判定，
+ * 用加载圈明确告诉用户「数还没定」，不需要为这个瞬间单独做特殊处理。
+ */
+@OptIn(ExperimentalAnimationApi::class)
+@Composable
+private fun StatsComparison(app: PackageEntity, isCalculating: Boolean) {
+    val ourBytes = app.displayStatsBytes
+    val sysBytes = app.storageStatsBytes
+    // 系统统计可能整块缺失（hidden API 被拒 / 未授权 PACKAGE_USAGE_STATS），此时不展示，避免出现「0 对比」。
+    val hasSystemStats = sysBytes > 0
+    val diffBytes = (ourBytes - sysBytes).absoluteValue
+    val isNormal = diffBytes <= statsDeviationToleranceBytes(sysBytes)
+
+    Clickable(
+        desc = if (hasSystemStats) null else stringResource(id = R.string.stats_system_unavailable),
+        onClick = {},
+        indication = null,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(SizeTokens.Level16),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(SizeTokens.Level8),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TitleLargeText(
+                        text = stringResource(id = R.string.stats_our_total),
+                        color = ThemedColorSchemeKeyTokens.OnSurface.value,
+                        fontWeight = FontWeight.Normal,
+                    )
+                    AnimatedVisibility(
+                        visible = isCalculating,
+                        enter = fadeIn() + expandHorizontally(),
+                        exit = fadeOut() + shrinkHorizontally(),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(SizeTokens.Level16),
+                            color = ThemedColorSchemeKeyTokens.Primary.value,
+                            strokeWidth = SizeTokens.Level2,
+                            trackColor = ThemedColorSchemeKeyTokens.SurfaceVariant.value,
+                        )
+                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(SizeTokens.Level8),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TitleSmallText(
+                        text = ourBytes.formatSize(),
+                        color = ThemedColorSchemeKeyTokens.Outline.value,
+                        fontWeight = FontWeight.Normal,
+                    )
+                    if (hasSystemStats) {
+                        StatsDeviationChip(diffBytes = diffBytes, isNormal = isNormal)
+                    }
+                }
+            }
+        }
+    }
+    if (hasSystemStats) {
+        Clickable(
+            title = stringResource(id = R.string.stats_system_total),
+            value = sysBytes.formatSize(),
+            readOnly = true,
+        )
+        StatsDeviationCard()
+    }
+}
+
+/**
+ * 两个口径的误差胶囊：绿色=正常误差，红色=差异偏大需要注意数据完整性。
+ *
+ * 展示**绝对差值**而不是百分比：百分比在不同体积上不可比（100 MB 的 20% 只有 20 MB，
+ * 30 GB 的 5% 却是 1.5 GB），只给百分比会让人得出相反的结论。差值配上
+ * [statsDeviationToleranceBytes] 的判定，才是「这个数能不能信」的直接依据。
+ *
+ * 不给 onClick，纯展示；用 [CircleShape] 全圆角做出 M3 的 pill 形态。
+ * 字号取 labelSmall、内边距只留 8dp，避免撑高整行。
+ */
+@Composable
+private fun StatsDeviationChip(diffBytes: Double, isNormal: Boolean) {
+    val containerColor = if (isNormal) {
+        ThemedColorSchemeKeyTokens.GreenPrimaryContainer.value
+    } else {
+        ThemedColorSchemeKeyTokens.RedPrimaryContainer.value
+    }
+    val contentColor = if (isNormal) {
+        ThemedColorSchemeKeyTokens.GreenOnPrimaryContainer.value
+    } else {
+        ThemedColorSchemeKeyTokens.RedOnPrimaryContainer.value
+    }
+    val verdictText = stringResource(if (isNormal) R.string.stats_deviation_normal else R.string.stats_deviation_attention)
+
+    Row(
+        modifier = Modifier
+            .background(containerColor, CircleShape)
+            .padding(horizontal = SizeTokens.Level8, vertical = SizeTokens.Level4),
+        horizontalArrangement = Arrangement.spacedBy(SizeTokens.Level4),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            modifier = Modifier.size(SizeTokens.Level12),
+            imageVector = if (isNormal) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+            contentDescription = null,
+            tint = contentColor,
+        )
+        LabelSmallText(
+            text = stringResource(id = R.string.stats_deviation_pill, diffBytes.formatSize(), verdictText),
+            color = contentColor,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * 「系统统计占用」下方的 M3E 说明卡片，解释两个口径为何不是同一个数、以及胶囊的颜色含义。
+ *
+ * 与云端配置页的提示卡同一配方（`BluePrimaryContainer` + [BodyMediumText]），
+ * 保持全 App「蓝色=说明、非报错」的视觉约定。
+ */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun StatsDeviationCard() {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .paddingHorizontal(SizeTokens.Level24)
+            .padding(top = SizeTokens.Level12),
+        colors = CardDefaults.cardColors(containerColor = ThemedColorSchemeKeyTokens.BluePrimaryContainer.value),
+    ) {
+        Row(
+            modifier = Modifier.padding(SizeTokens.Level16),
+            horizontalArrangement = Arrangement.spacedBy(SizeTokens.Level12),
+        ) {
+            Icon(
+                modifier = Modifier.size(SizeTokens.Level20),
+                imageVector = Icons.Rounded.Info,
+                contentDescription = null,
+                tint = ThemedColorSchemeKeyTokens.BlueOnPrimaryContainer.value,
+            )
+            BodyMediumText(
+                modifier = Modifier.weight(1f),
+                text = stringResource(id = R.string.stats_deviation_desc),
+                color = ThemedColorSchemeKeyTokens.BlueOnPrimaryContainer.value,
+            )
+        }
+    }
+}
+
+/**
+ * 判定「口径误差」可接受的容差（字节），随应用体积缩放。
+ *
+ * 单看百分比会在两端同时出错：
+ * - 小应用（100 MB）差 20 MB 是 20%，看着吓人，其实只是日志/临时文件多写了几笔；
+ * - 大应用（30 GB）差 1.5 GB 是 5%，比例漂亮，但漏掉一整个缓存目录就是量级问题。
+ *
+ * 所以取三条线里**最宽松**的那条当容差，宁可放过也不误报：
+ * 1. 比例线：[STATS_DEVIATION_RATIO]（5%）× 系统值。实测正常场景 0.3%~2.7%，
+ *    留一倍余量吸收数据实时变动与两次采样的时差；
+ * 2. 下限：[STATS_DEVIATION_MIN_BYTES]（64 MB）。小应用的固定开销（APK 重装、
+ *    日志缓冲、db-wal 等）比例上很显眼，绝对量却很小，用下限避免天天报红；
+ * 3. 上限：[STATS_DEVIATION_MAX_BYTES]（1 GB）。超大应用的 5% 会有十几 GB，
+ *    真漏这么多就是明确异常，不能因为分母大就一路放宽 —— 30 GB 的应用按 5% 是 1.5 GB，
+ *    这个量级已经足够藏下整个 cache 目录，所以在这里截断到 1 GB。
+ */
+private fun statsDeviationToleranceBytes(sysBytes: Double): Double {
+    val ratioLine = sysBytes * STATS_DEVIATION_RATIO
+    return ratioLine.coerceIn(STATS_DEVIATION_MIN_BYTES, STATS_DEVIATION_MAX_BYTES)
+}
+
+/** 比例容差：正常口径差异（0.3%~2.7%）的两倍余量。 */
+private const val STATS_DEVIATION_RATIO = 0.05
+
+/** 绝对下限：小应用的噪声地板，低于 64 MB 的差值不报警。 */
+private const val STATS_DEVIATION_MIN_BYTES = 64.0 * 1024 * 1024
+
+/** 绝对上限：大应用的报警天花板，超过 1 GB 的差值一律视为可疑。 */
+private const val STATS_DEVIATION_MAX_BYTES = 1.0 * 1024 * 1024 * 1024
 
 @OptIn(ExperimentalAnimationApi::class)
 @Composable

@@ -47,7 +47,7 @@
 #define NATIVELIB_WALK_MAX_ENTRIES 2000000ULL // 约 200k 条目的 rootfs 仍有 10 倍余量
 #endif
 #ifndef NATIVELIB_WALK_MAX_MILLIS
-#define NATIVELIB_WALK_MAX_MILLIS 20000ULL // 20s，需小于 App 侧 RemoteRootService 的超时兜底
+#define NATIVELIB_WALK_MAX_MILLIS 45000ULL // 45s，需小于 App 侧 calculateSize 的超时兜底（60s）
 #endif
 #ifndef NATIVELIB_WALK_MAX_DEPTH
 #define NATIVELIB_WALK_MAX_DEPTH 256
@@ -76,10 +76,28 @@ struct WalkLimits {
     int max_depth = kMaxDepth;
 };
 
+/**
+ * 遍历未能完整覆盖的原因。用于把「数值偏小」从不可解释变成可解释：
+ * 旧实现把所有跳过都静默吞掉，调用方拿到的只是一个小整数，无从判断是目录真小还是漏算。
+ */
+enum class WalkIncomplete : int {
+    kNone = 0,        // 完整遍历，size 是精确值
+    kEntryLimit = 1,  // 触条目数上限
+    kTimeLimit = 2,   // 触时长上限
+    kDepthLimit = 3,  // 触深度上限
+    kUnreadable = 4,  // 存在打不开 / stat 失败的条目，其子树未能计入
+    kWalkFailed = 5,  // nftw 自身返回错误
+};
+
 struct WalkResult {
     int64_t size = 0;       // 已累计字节数（降级时为部分值）
     uint64_t entries = 0;   // 已访问条目数
-    bool completed = false; // true = 完整遍历；false = 触限降级 / nftw 失败
+    bool completed = false; // true = 完整遍历；false = 有跳过 / 触限降级 / nftw 失败
+    // completed == false 时首次触发的原因；completed == true 时恒为 kNone。
+    WalkIncomplete incomplete = WalkIncomplete::kNone;
+    // 因 stat 失败 (FTW_NS) 或目录不可读 (FTW_DNR) 而整棵跳过的条目数。
+    // 这部分不计入 size，是「结果偏小」最常见且此前完全静默的来源。
+    uint64_t unreadable = 0;
 };
 
 struct WalkState {
@@ -89,6 +107,8 @@ struct WalkState {
     uint64_t next_check_at = 0;
     uint64_t deadline_millis = 0;
     bool completed = true;
+    WalkIncomplete incomplete = WalkIncomplete::kNone;
+    uint64_t unreadable = 0;
 };
 
 // nftw(3) 的回调不携带用户数据，故用 thread_local 保存状态；
@@ -97,6 +117,24 @@ struct WalkState {
 inline WalkState &walk_state() {
     thread_local WalkState state;
     return state;
+}
+
+/** 记录首个导致不完整的原因，后续原因不覆盖（首个通常是根因）。 */
+inline void mark_incomplete(WalkIncomplete reason) {
+    if (walk_state().incomplete == WalkIncomplete::kNone) walk_state().incomplete = reason;
+}
+
+/** 供日志使用的可读名称；刻意返回字面量，避免把枚举序数写进日志后难以对照。 */
+inline const char *incomplete_reason_name(WalkIncomplete reason) {
+    switch (reason) {
+        case WalkIncomplete::kNone:        return "none";
+        case WalkIncomplete::kEntryLimit:  return "entry-limit";
+        case WalkIncomplete::kTimeLimit:   return "time-limit";
+        case WalkIncomplete::kDepthLimit:  return "depth-limit";
+        case WalkIncomplete::kUnreadable:  return "unreadable";
+        case WalkIncomplete::kWalkFailed:  return "walk-failed";
+    }
+    return "unknown";
 }
 
 inline uint64_t monotonic_millis() {
@@ -109,8 +147,14 @@ inline uint64_t monotonic_millis() {
  * nftw 回调：返回 0 继续遍历，返回非 0 立即终止整个遍历。
  */
 inline int on_walking(const char *path, const struct stat *p_stat, int typeflag, struct FTW *p_ftw) {
-    // FTW_NS / FTW_DNR：stat 失败（权限或竞态），此时 p_stat 可能为空，安全跳过并继续。
+    // FTW_NS / FTW_DNR：stat 失败（权限或竞态）或目录不可读。
+    // 旧实现在这里直接 return 0 静默跳过，导致整棵子树凭空消失而返回值仍宣称「完整」——
+    // 这是「数值偏小」最隐蔽的来源（SELinux 拒绝、属主异常、FBE 门禁未过都会走到这里）。
+    // 现在显式记账：该条目本身不计入 size（无 stat 可用），但结果被标记为不完整。
     if (p_stat == nullptr || typeflag == FTW_NS || typeflag == FTW_DNR) {
+        walk_state().unreadable++;
+        walk_state().completed = false;
+        mark_incomplete(WalkIncomplete::kUnreadable);
         return 0;
     }
 
@@ -132,6 +176,7 @@ inline int on_walking(const char *path, const struct stat *p_stat, int typeflag,
     if (p_ftw != nullptr && p_ftw->level >= walk_state().limits.max_depth) {
         NATIVELIB_LOGW("calculateSize aborted: depth limit (%d) reached at %s", walk_state().limits.max_depth, path);
         walk_state().completed = false;
+        mark_incomplete(WalkIncomplete::kDepthLimit);
         return kWalkAbort;
     }
 
@@ -142,12 +187,14 @@ inline int on_walking(const char *path, const struct stat *p_stat, int typeflag,
         NATIVELIB_LOGW("calculateSize aborted: entry limit (%llu) reached at %s, returning partial size",
                        static_cast<unsigned long long>(walk_state().limits.max_entries), path);
         walk_state().completed = false;
+        mark_incomplete(WalkIncomplete::kEntryLimit);
         return kWalkAbort;
     }
     if (monotonic_millis() >= walk_state().deadline_millis) {
         NATIVELIB_LOGW("calculateSize aborted: time limit (%llu ms) reached at %s, returning partial size",
                        static_cast<unsigned long long>(walk_state().limits.max_duration_millis), path);
         walk_state().completed = false;
+        mark_incomplete(WalkIncomplete::kTimeLimit);
         return kWalkAbort;
     }
     return 0;
@@ -184,12 +231,15 @@ inline WalkResult calculate_tree_size(const std::string &path, const WalkLimits 
     const int result = nftw(root.c_str(), &on_walking, kWalkFdLimit, kWalkFlags);
     if (result == -1) {
         NATIVELIB_LOGW("calculateSize: nftw failed for '%s' (errno: %d)", root.c_str(), errno);
+        mark_incomplete(WalkIncomplete::kWalkFailed);
     }
 
     WalkResult out{};
     out.size = walk_state().size;
     out.entries = walk_state().entries;
     out.completed = walk_state().completed && result == 0;
+    out.incomplete = out.completed ? WalkIncomplete::kNone : walk_state().incomplete;
+    out.unreadable = walk_state().unreadable;
     return out;
 }
 

@@ -1,4 +1,4 @@
-package com.xayah.core.service.util
+package com.xayah.core.rootservice.util
 
 import com.xayah.core.model.DataType
 import com.xayah.core.rootservice.service.RemoteRootService
@@ -8,7 +8,7 @@ import com.xayah.core.util.PathUtil
 /**
  * app 私有数据目录在「app mount namespace」与「init mount namespace」下的等价视图解析。
  *
- * 备份端与恢复端共用，保证两侧的「探测 / 打包 / 解包 / chown / chcon」落在同一个视图上。
+ * 备份端、恢复端与详情页大小统计共用，保证三侧的「探测 / 打包 / 解包 / 统计」落在同一个视图上。
  *
  * 实测（ColorOS / Android 15）：libsu RootService 拉起的守护进程（独立 app_process）继承的是
  * app 的 mount namespace（诊断日志里 `same=false`）。该 namespace 下 `/data`、`/data/user`、
@@ -19,7 +19,7 @@ import com.xayah.core.util.PathUtil
  * `/proc/1/root` 是 init 的根视图，可绕开目录项隔离，可读也可写（写入落到真实 inode，
  * 因此 tar -C、chown -R、chcon -R 都可以直接用这个前缀）。
  */
-internal object DataDirResolver {
+object DataDirResolver {
     /** `/proc/1/root` 是 init 的根视图，可绕开 app mount namespace 的目录项隔离。 */
     private const val INIT_ROOT_PREFIX = "/proc/1/root"
 
@@ -73,5 +73,61 @@ internal object DataDirResolver {
 
         LogUtil.log { TAG to "Dir $primary is invisible and no fallback matched (userId=$userId, pkg=$packageName)." }
         return primary
+    }
+
+    /**
+     * 解析出 `dataType + packageName` 对应的**完整数据目录**（含包名段），供大小统计使用。
+     *
+     * 与只认视图的 [resolve] 不同，这里对「目录名被 ROM 随机化」的设备（OPlus / ColorOS 等）也会命中：
+     * PackageManager 的 `dataDir` / `deviceProtectedDataDir` 指向真实目录（如 `/data/user/0/<hash>`），
+     * 与名义路径 `/data/user/0/<packageName>` 并不相同，此时任何前缀替换都扫不到东西。
+     *
+     * 顺序（命中即返回）：
+     *   1. 名义路径 `$primary/$packageName` —— 普通设备，行为与备份链路完全一致；
+     *   2. [resolve] 的视图兜底（`/proc/1/root...`、`/data/data`）；
+     *   3. PackageManager 报告的真实数据目录（按 uid 反查，仅 [needsFallback] 的类型）。
+     *
+     * 全部失败返回名义路径，由调用方按「不存在」处理（与备份链路的诊断分支一致）。
+     */
+    suspend fun resolvePackageDataDir(
+        primary: String,
+        dataType: DataType,
+        userId: Int,
+        packageName: String,
+        rootService: RemoteRootService,
+    ): String {
+        if (!needsFallback(dataType)) return "$primary/$packageName"
+
+        val parent = resolve(
+            primary = primary,
+            dataType = dataType,
+            userId = userId,
+            packageName = packageName,
+            rootService = rootService,
+        )
+        "$parent/$packageName".let { if (rootService.exists(it)) return it }
+
+        // 随机化数据目录：PackageManager 的 dataDir / deviceProtectedDataDir 才是真实路径。
+        val realDirs = runCatching { rootService.getPackageDataDirs(packageName, userId) }.getOrNull()
+        val realDir = when (dataType) {
+            DataType.PACKAGE_USER -> realDirs?.getOrNull(0)
+            DataType.PACKAGE_USER_DE -> realDirs?.getOrNull(1)
+            else -> null
+        }?.takeIf { it.isNotEmpty() }
+        if (realDir != null) {
+            if (rootService.exists(realDir)) {
+                LogUtil.log { TAG to "Dir $primary/$packageName is renamed (randomized), use PackageManager dataDir=$realDir." }
+                return realDir
+            }
+            // 目录项本身可能被 namespace 隔离，init 根视图下同名路径再试一次。
+            val viaInitRoot = "$INIT_ROOT_PREFIX$realDir"
+            if (rootService.exists(viaInitRoot)) {
+                LogUtil.log { TAG to "Dir $realDir hit via init root view, use $viaInitRoot." }
+                return viaInitRoot
+            }
+        }
+
+        LogUtil.log { TAG to "No data dir resolved for $packageName (userId=$userId, type=${dataType.type}), fallback to $parent/$packageName." }
+        return "$parent/$packageName"
     }
 }

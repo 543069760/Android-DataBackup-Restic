@@ -54,6 +54,15 @@ import kotlin.coroutines.suspendCoroutine
 /** 同一错误文案在该时间窗内只上报一次，避免一次故障刷屏。 */
 private const val REPORT_DEDUP_WINDOW_MS = 3_000L
 
+/**
+ * calculateSize 的 Binder 超时兜底。
+ *
+ * 必须严格大于 native 侧的 NATIVELIB_WALK_MAX_MILLIS（45s），否则会先被这层掐断，
+ * 让 native 的「降级给出部分值」失去意义。取值 60s：实测本机最大目录（含完整 rootfs
+ * 的容器目录，约 19 万条目）单次遍历约 8.8s，微信 34GB / 27.8 万条目约 2s，余量充足。
+ */
+private const val CALCULATE_SIZE_TIMEOUT_MILLIS = 60_000L
+
 class RemoteRootService(private val context: Context) {
     @Volatile
     private var mService: IRemoteRootService? = null
@@ -505,15 +514,28 @@ class RemoteRootService(private val context: Context) {
     /**
      * 计算目录大小。
      *
-     * 原生侧已用 FTW_PHYS 修掉符号链接导致的死循环，并自带条目数/时长兜底，
+     * 原生侧已用 FTW_PHYS 修掉符号链接导致的死循环，并自带条目数/时长/深度兜底；
      * 但这是一次同步 Binder 调用，为防极端情况（病态文件系统、root 服务异常）把备份主流程
-     * 永久挂起，这里再加一层超时兜底：超时按"大小未知（0）"处理，让备份继续，而不是一直卡住。
+     * 永久挂起，这里再加一层超时兜底。
+     *
+     * 关于超时语义：这里刻意区分「算出来是 0」和「没能算」。
+     * 旧实现在超时时返回 0，与「目录确实为空」无法区分 —— UI 上直接显示 0.00，
+     * 备份侧则可能把 0 当成有效大小写进 DB，两者都会误导。因此内部一律用 null 表示未知，
+     * 只在 [calculateSize] 这一层为兼容既有调用方才折算成 0。
      */
-    suspend fun calculateSize(path: String): Long = runCatching {
-        withTimeoutOrNull(DEFAULT_TIMEOUT.toLong()) { getService().calculateSize(path) }.also {
-            if (it == null) log { "calculateSize timeout (${DEFAULT_TIMEOUT}ms): $path" }
-        } ?: 0L
-    }.onFailure(::reportFailure).getOrElse { 0 }
+    suspend fun calculateSizeOrNull(path: String): Long? = runCatching {
+        withTimeoutOrNull(CALCULATE_SIZE_TIMEOUT_MILLIS) { getService().calculateSize(path) }.also {
+            if (it == null) log { "calculateSize timeout (${CALCULATE_SIZE_TIMEOUT_MILLIS}ms), size unknown: $path" }
+        }
+    }.onFailure(::reportFailure).getOrNull()
+
+    /**
+     * 计算目录大小，无法得出结果时返回 0。
+     *
+     * 保留该签名是因为它有 18 个直接调用方（备份/恢复/媒体/仪表盘等），
+     * 改成可空会波及整条备份链路。需要区分「0」与「未知」的调用方应使用 [calculateSizeOrNull]。
+     */
+    suspend fun calculateSize(path: String): Long = calculateSizeOrNull(path) ?: 0L
 
     suspend fun clearEmptyDirectoriesRecursively(path: String) = runCatching { getService().clearEmptyDirectoriesRecursively(path) }.onFailure(::reportFailure)
 

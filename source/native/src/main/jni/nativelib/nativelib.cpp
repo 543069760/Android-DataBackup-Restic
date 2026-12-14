@@ -37,12 +37,16 @@ Java_com_xayah_libnative_NativeLib_calculateSize(JNIEnv *env, jobject, jstring p
     // 同一批目录而永不返回；现在还有条目数 / 时长 / 深度兜底，最坏情况也是降级返回部分值。
     const NativeNS::WalkResult result = NativeNS::calculate_tree_size(root);
 
+    // 日志必须带上「是否完整 / 原因 / 不可读条目数」：
+    // 只用 Long 返回给上层时，数值偏小无从解释，这三项是唯一的自证手段。
     if (result.completed) {
         ALOGD("calculateSize completed: %s, size: %lld, entries: %llu", root.c_str(),
               static_cast<long long>(result.size), static_cast<unsigned long long>(result.entries));
     } else {
-        ALOGW("calculateSize degraded (partial): %s, size: %lld, entries: %llu", root.c_str(),
-              static_cast<long long>(result.size), static_cast<unsigned long long>(result.entries));
+        ALOGW("calculateSize degraded (partial): %s, size: %lld, entries: %llu, reason: %s, unreadable: %llu", root.c_str(),
+              static_cast<long long>(result.size), static_cast<unsigned long long>(result.entries),
+              incomplete_reason_name(result.incomplete),
+              static_cast<unsigned long long>(result.unreadable));
     }
 
     return static_cast<jlong>(result.size);

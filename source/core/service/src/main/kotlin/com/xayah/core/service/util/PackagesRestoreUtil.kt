@@ -20,6 +20,7 @@ import com.xayah.core.model.util.formatSize
 import com.xayah.core.model.CompressionType
 import com.xayah.core.network.client.CloudClient
 import com.xayah.core.rootservice.service.RemoteRootService
+import com.xayah.core.rootservice.util.DataDirResolver
 import com.xayah.core.util.LogUtil
 import com.xayah.core.util.PathUtil
 import com.xayah.core.util.SymbolUtil

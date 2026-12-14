@@ -49,6 +49,7 @@ import com.xayah.core.rootservice.parcelables.InstalledAppsSnapshot
 import com.xayah.core.rootservice.parcelables.InstalledAppsSnapshotCodec
 import com.xayah.core.rootservice.parcelables.PathParcelable
 import com.xayah.core.rootservice.service.RemoteRootService
+import com.xayah.core.rootservice.util.DataDirResolver
 import com.xayah.core.util.ConfigsPackageRestoreName
 import com.xayah.core.util.DateUtil
 import com.xayah.core.util.IconRelativeDir
@@ -897,12 +898,25 @@ class AppsRepo @Inject constructor(
 
     private suspend fun calculateLocalAppDataSize(p: PackageEntity, dataType: DataType): Long {
         val src = getLocalAppDataSrcDir(p, dataType)
-        return if (rootService.exists(src)) rootService.calculateSize(src) else 0
+        if (!rootService.exists(src)) return 0
+        // 走 calculateSizeOrNull 而不是 calculateSize：超时/异常时这里是「未知」而非「空目录」。
+        // 详情页把未知按 0 展示会和真实的空目录混淆，且会把 0 写进 DB 覆盖掉上一次的有效值，
+        // 所以宁可保留上一次的数值不动。
+        return rootService.calculateSizeOrNull(src) ?: dataType.getDisplayStatsFor(p.displayStats)
+    }
+
+    /** 读取 [p] 当前已存的某一项大小，用于统计失败时保留旧值。 */
+    private fun DataType.getDisplayStatsFor(stats: PackageDataStats): Long = when (this) {
+        DataType.PACKAGE_APK -> stats.apkBytes
+        DataType.PACKAGE_USER -> stats.userBytes
+        DataType.PACKAGE_USER_DE -> stats.userDeBytes
+        DataType.PACKAGE_DATA -> stats.dataBytes
+        DataType.PACKAGE_OBB -> stats.obbBytes
+        DataType.PACKAGE_MEDIA -> stats.mediaBytes
+        else -> 0
     }
 
     private fun getDataSrcDir(dataType: DataType, userId: Int) = dataType.srcDir(userId)
-
-    private fun getDataSrc(srcDir: String, packageName: String) = "$srcDir/$packageName"
 
     private suspend fun getPackageSourceDir(packageName: String, userId: Int) =
         rootService.getPackageSourceDir(packageName, userId).let { list ->
@@ -912,10 +926,18 @@ class AppsRepo @Inject constructor(
     private suspend fun getLocalAppDataSrcDir(p: PackageEntity, dataType: DataType) =
         if (dataType == DataType.PACKAGE_APK) getPackageSourceDir(
             packageName = p.packageName, userId = p.userId
-        ) else getDataSrc(
-            srcDir = getDataSrcDir(dataType = dataType, userId = p.userId),
-            packageName = p.packageName
-        )
+        ) else
+            // 与备份链路（PackagesBackupUtil.resolveDataSrcDir）走同一套视图解析：
+            // app mount namespace 下 /data/user/<id>、/data/user_de/<id> 的目录项被 ROM 隔离成
+            // 只含本应用，直接扫描名义路径会判不存在 → 详情页 USER / USER_DE 恒为 0。
+            // 额外覆盖「数据目录名被随机化」的设备（PackageManager 的 dataDir 才是真实路径）。
+            DataDirResolver.resolvePackageDataDir(
+                primary = getDataSrcDir(dataType = dataType, userId = p.userId),
+                dataType = dataType,
+                userId = p.userId,
+                packageName = p.packageName,
+                rootService = rootService,
+            )
 
     /**
      * @author <a href="https://github.com/MuntashirAkon">@MuntashirAkon</a>

@@ -260,6 +260,13 @@
     <string name="sort">Sort</string>
     <string name="args_loading_from_user">Loading from user %1$s</string>
     <string name="backup_parts">Backup parts</string>
+    <string name="stats_our_total">Scanned total (all parts)</string>
+    <string name="stats_system_total">System storage usage</string>
+    <string name="stats_system_unavailable">System stats unavailable; only scanned total is shown</string>
+    <string name="stats_deviation_pill">%1$s · %2$s</string>
+    <string name="stats_deviation_normal">normal</string>
+    <string name="stats_deviation_attention">check</string>
+    <string name="stats_deviation_desc">The system figure is aggregated by installd (APK + data) at a different moment than the per-directory scan on this page; symlinks, hard links and sparse files are also counted differently, and app data keeps changing while it runs, so a small gap is normal. The badge shows the actual gap and turns red only when it is clearly too large for this app size (over 5% of the app, but never less than 64 MB and never more than 1 GB).</string>
     <string name="necessary_preparations">Necessary preparations</string>
     <string name="necessary_remaining_data_processing">Necessary remaining data processing</string>
     <string name="save_icons">Save icons</string>

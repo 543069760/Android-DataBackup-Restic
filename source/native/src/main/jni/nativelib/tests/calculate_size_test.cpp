@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static int g_failures = 0;
@@ -200,6 +201,80 @@ static void test_missing_path() {
     CHECK_EQ(result.size, 0);
 }
 
+// 8) 不可读子目录：子树读不到时必须标记为不完整，而不是「静默漏算 + 谎报完整」。
+//    这是旧实现最隐蔽的缺陷：SELinux 拒绝、属主异常、FBE 门禁未过都会走到 FTW_DNR，
+//    整棵子树凭空消失，而返回值仍宣称 completed。
+//    注意：root 身份下 chmod 000 仍可读，所以本用例在 root 下会自动跳过。
+static void test_unreadable_dir_marks_incomplete() {
+    if (geteuid() == 0) {
+        std::printf("  [skip] test_unreadable_dir_marks_incomplete: running as root, "
+                    "chmod 000 does not block access\n");
+        return;
+    }
+    const std::string root = makeTempRoot("unreadable");
+    CHECK(mkdirOne(root + "/readable"));
+    CHECK(writeFile(root + "/readable/ok.bin", 1024));
+    CHECK(mkdirOne(root + "/sealed"));
+    CHECK(writeFile(root + "/sealed/hidden.bin", 4096));
+    CHECK(chmod((root + "/sealed").c_str(), 0) == 0);
+
+    const auto result = NativeNS::calculate_tree_size(root);
+
+    // 关键断言：读不到子目录时绝不能声称完整。
+    CHECK(!result.completed);
+    CHECK(result.incomplete == NativeNS::WalkIncomplete::kUnreadable);
+    CHECK(result.unreadable >= 1);
+    // 可读部分仍应被累计（降级给出部分值，而不是整体归零）。
+    CHECK(result.size >= 1024);
+
+    chmod((root + "/sealed").c_str(), 0755);
+    removeTree(root);
+}
+
+// 9) 触限时原因必须可区分：条目上限要报 kEntryLimit，不能笼统报 unknown。
+static void test_degradation_reason_is_specific() {
+    const std::string root = makeTempRoot("degrade_reason");
+    CHECK(mkdirOne(root + "/many"));
+    for (int i = 0; i < 100; i++) {
+        CHECK(writeFile(root + "/many/f" + std::to_string(i), 8));
+    }
+
+    NativeNS::WalkLimits limits{};
+    limits.max_entries = 8;
+    const auto partial = NativeNS::calculate_tree_size(root, limits);
+    CHECK(!partial.completed);
+    CHECK(partial.incomplete == NativeNS::WalkIncomplete::kEntryLimit);
+    // 完整遍历时原因必须是 kNone，且 unreadable 为 0。
+    const auto full = NativeNS::calculate_tree_size(root);
+    CHECK(full.completed);
+    CHECK(full.incomplete == NativeNS::WalkIncomplete::kNone);
+    CHECK_EQ(full.unreadable, static_cast<uint64_t>(0));
+    removeTree(root);
+}
+
+// 10) 时间上限：极小的 max_duration 也应触发 kTimeLimit 而非静默返回完整。
+//     注意时间检查是每 NATIVELIB_WALK_CHECK_INTERVAL 个条目才做一次（降低读时钟开销），
+//     所以必须让条目数超过首个检查点，否则遍历会正常走完、根本轮不到时间判断。
+static void test_time_limit_reason() {
+    const std::string root = makeTempRoot("time_limit");
+    CHECK(mkdirOne(root + "/many"));
+    const int fileCount = static_cast<int>(NativeNS::kCheckInterval) + 64;
+    for (int i = 0; i < fileCount; i++) {
+        if (!writeFile(root + "/many/f" + std::to_string(i), 8)) {
+            std::printf("  [skip] test_time_limit_reason: cannot create enough files\n");
+            removeTree(root);
+            return;
+        }
+    }
+
+    NativeNS::WalkLimits limits{};
+    limits.max_duration_millis = 0; // 立即过期
+    const auto partial = NativeNS::calculate_tree_size(root, limits);
+    CHECK(!partial.completed);
+    CHECK(partial.incomplete == NativeNS::WalkIncomplete::kTimeLimit);
+    removeTree(root);
+}
+
 int main() {
     test_regular_tree();
     test_symlink_cycle();
@@ -208,6 +283,9 @@ int main() {
     test_root_is_symlink();
     test_entry_limit_degradation();
     test_missing_path();
+    test_unreadable_dir_marks_incomplete();
+    test_degradation_reason_is_specific();
+    test_time_limit_reason();
 
     if (g_failures == 0) {
         std::printf("calculate_size_test: all cases passed\n");
