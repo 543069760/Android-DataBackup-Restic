@@ -706,6 +706,20 @@ fun ResticBackupGroupItem(
                     maxLines = 1
                 )
 
+                // 备份时的应用版本；历史备份无该 tag 则不占位。
+                // 超长（部分应用的 versionName 很长）由右向左自动滚动，避免溢出列表边界。
+                group.appVersion?.let { version ->
+                    Text(
+                        text = stringResource(R.string.backup_app_version, version),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .basicMarquee()
+                    )
+                }
+
                 BodyMediumText(
                     text = DateUtil.formatTimestamp(
                         group.timestamp,

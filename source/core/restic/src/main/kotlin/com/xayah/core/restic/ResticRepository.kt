@@ -6,6 +6,7 @@ import com.xayah.core.model.DataType
 import com.xayah.core.model.restic.ResticBackupApp
 import com.xayah.core.model.restic.ResticBackupFiles
 import com.xayah.core.model.restic.ResticNoteTag
+import com.xayah.core.model.restic.ResticVersionTag
 import com.xayah.core.rootservice.service.RemoteRootService
 import com.xayah.core.rootservice.ICallback
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -61,8 +62,11 @@ class ResticRepository @Inject constructor(
 
                 // 备注是批次属性：本快照只要带了 note: 就直接取；同批次其他 DataType 未带也无需冗余
                 val note = ResticNoteTag.fromTags(tags)
+                // 版本号同理，只写在 apk 快照上
+                val appVersion = ResticVersionTag.fromTags(tags)
 
-                tags.filterNot { ResticNoteTag.isNoteTag(it) }.forEach { tag ->
+                tags.filterNot { ResticNoteTag.isNoteTag(it) || ResticVersionTag.isVersionTag(it) }
+                    .forEach { tag ->
                     val parts = tag.split("-")
                     // 标签格式: user_0-com.package.name-1768755852316-apk
                     if (parts.size >= 4 && parts[0].startsWith("user_")) {
@@ -92,6 +96,7 @@ class ResticRepository @Inject constructor(
                                     tags = tags,
                                     totalBytesProcessed = totalBytesProcessed,
                                     note = note,
+                                    appVersion = appVersion,
                                 ))
                             }
                         } catch (e: Exception) {

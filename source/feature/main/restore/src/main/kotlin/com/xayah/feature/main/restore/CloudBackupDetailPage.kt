@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -78,6 +79,8 @@ fun CloudBackupDetailPage(
     // 该批次的备注写入是否进行中：跨页面共享，返回列表再进来也仍然为 true
     val noteRunningSet by viewModel.noteRunning.collectAsStateWithLifecycle()
     val noteWriting = noteRunningSet.contains(group.noteKey)
+    // 备份时写入的版本号 tag；历史备份没有则为 null（不显示、不占位）
+    val appVersion = currentGroup.appVersion
     val resticProgress by viewModel.resticProgress.collectAsStateWithLifecycle()
     val dialogState = LocalSlotScope.current!!.dialogSlot
     val coroutineScope = rememberCoroutineScope()
@@ -254,6 +257,16 @@ fun CloudBackupDetailPage(
                         text = currentGroup.packageName,
                         color = ThemedColorSchemeKeyTokens.Outline.value
                     )
+                    // 备份时的应用版本，紧跟在包名下方（版本是整批次属性，放信息区更符合习惯）。
+                    // 历史备份没有该 tag 则不占位；超长由右向左自动滚动，避免溢出。
+                    appVersion?.let { version ->
+                        BodyMediumText(
+                            text = stringResource(R.string.backup_app_version, version),
+                            color = ThemedColorSchemeKeyTokens.Outline.value,
+                            maxLines = 1,
+                            modifier = Modifier.basicMarquee()
+                        )
+                    }
                     BodyMediumText(
                         text = stringResource(R.string.restore_cloud_account, accountName),
                         color = ThemedColorSchemeKeyTokens.Outline.value

@@ -21,6 +21,7 @@ import com.xayah.core.model.util.formatToStorageSizePerSecond
 import com.xayah.core.model.progressStatKey
 import com.xayah.core.model.dedupRatioOf
 import com.xayah.core.model.restic.ResticNoteTag
+import com.xayah.core.model.restic.ResticVersionTag
 import com.xayah.core.rootservice.service.RemoteRootService
 import com.xayah.core.service.util.CommonBackupUtil
 import com.xayah.core.service.util.PackagesBackupUtil
@@ -153,9 +154,17 @@ internal class BackupServiceLocalImpl @Inject constructor() : AbstractBackupServ
                 // 备注是批次属性，只写在本批次的第一条快照（apk）上，避免每条快照各存一份。
                 // 读取侧按「整组 tags 里找 note: 前缀」还原，无需逐条冗余。
                 val note = if (type == DataType.PACKAGE_APK) packageNoteOf(p.packageName) else null
+                // 版本号是备份时读到的系统事实，同样只写在 apk 快照上，写入后不再修改
+                val versionTag = if (type == DataType.PACKAGE_APK) {
+                    ResticVersionTag.toTag(
+                        versionName = p.packageInfo.versionName,
+                        versionCode = p.packageInfo.versionCode,
+                    )
+                } else null
                 val tags = buildList {
                     add(tag)
                     ResticNoteTag.toTag(note)?.let(::add)
+                    versionTag?.let(::add)
                 }
                 val cancelId = System.nanoTime()
 

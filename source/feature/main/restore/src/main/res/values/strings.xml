@@ -87,4 +87,5 @@
     <string name="backup_note_save_failed">Failed to save the note</string>
     <string name="backup_note_saving">Saving note…</string>
     <string name="backup_note_refreshing">Note changed, refreshing…</string>
+    <string name="backup_app_version">Version %1$s</string>
 </resources>

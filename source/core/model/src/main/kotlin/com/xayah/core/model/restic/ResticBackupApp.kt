@@ -21,7 +21,18 @@ data class ResticBackupApp(
      * 默认 null，保证旧缓存 db 反序列化不失败。
      */
     val note: String? = null,
+    /**
+     * 备份时的应用版本号（来自同批次快照上的 `ver:` tag）。
+     *
+     * 与 [note] 同为**批次属性**，同样只写在 apk 快照上，分组后取首个非空值展示。
+     * 历史备份没有该 tag，值为 null，UI 侧据此不显示；默认 null 亦保证旧缓存 db
+     * 反序列化不失败。
+     */
+    val appVersion: String? = null,
 ) {
     /** 从自身 tags 解析备注，供解析器填充 [note] 用。 */
     fun noteFromTags(): String? = ResticNoteTag.fromTags(tags)
+
+    /** 从自身 tags 解析版本号，供解析器填充 [appVersion] 用。 */
+    fun versionFromTags(): String? = ResticVersionTag.fromTags(tags)
 }

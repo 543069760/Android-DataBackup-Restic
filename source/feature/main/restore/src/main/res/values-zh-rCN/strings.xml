@@ -78,4 +78,5 @@
     <string name="backup_note_save_failed">备注保存失败</string>
     <string name="backup_note_saving">正在保存备注…</string>
     <string name="backup_note_refreshing">备注已变更，正在刷新…</string>
+    <string name="backup_app_version">版本 %1$s</string>
 </resources>

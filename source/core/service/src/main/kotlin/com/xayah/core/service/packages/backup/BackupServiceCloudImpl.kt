@@ -27,6 +27,7 @@ import com.xayah.core.model.util.formatSize
 import com.xayah.core.model.progressStatKey
 import com.xayah.core.model.dedupRatioOf
 import com.xayah.core.model.restic.ResticNoteTag
+import com.xayah.core.model.restic.ResticVersionTag
 import com.xayah.core.network.client.CloudClient
 import com.xayah.core.rootservice.service.RemoteRootService
 import com.xayah.core.service.util.CommonBackupUtil
@@ -236,9 +237,17 @@ internal class BackupServiceCloudImpl @Inject constructor() : AbstractBackupServ
                 val tag = "user_${p.userId}-${p.packageName}-$mBackupTimestamp-${type.type}"
                 // 备注是批次属性，只写在本批次的第一条快照（apk）上，读取侧按 note: 前缀还原
                 val note = if (type == DataType.PACKAGE_APK) packageNoteOf(p.packageName) else null
+                // 版本号是备份时读到的系统事实，同样只写在 apk 快照上，写入后不再修改
+                val versionTag = if (type == DataType.PACKAGE_APK) {
+                    ResticVersionTag.toTag(
+                        versionName = p.packageInfo.versionName,
+                        versionCode = p.packageInfo.versionCode,
+                    )
+                } else null
                 val tags = buildList {
                     add(tag)
                     ResticNoteTag.toTag(note)?.let(::add)
+                    versionTag?.let(::add)
                 }
                 val cancelId = System.nanoTime()
                 // 登记取消链路：cancel() 通过 mCurrentBackupCancelId 调 cancelRusticBackup

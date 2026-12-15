@@ -3,6 +3,7 @@ package com.xayah.feature.main.restore
 import com.xayah.core.model.DataType
 import com.xayah.core.model.restic.ResticBackupApp
 import com.xayah.core.model.restic.ResticNoteTag
+import com.xayah.core.model.restic.ResticVersionTag
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -29,6 +30,20 @@ data class ResticBackupGroup(
     /** 备注实际挂载的那条快照（没有 apk 时退回第一条，兼容历史批次）。 */
     fun noteHost(): ResticBackupApp? =
         backups.firstOrNull { it.dataType == DataType.PACKAGE_APK } ?: backups.firstOrNull()
+
+    /**
+     * 本批次备份时的应用版本号。
+     *
+     * 与 [note] 同构：只写在 apk 快照的 `ver:` tag 上，扫描整组取首个非空值。
+     * 历史备份没有该 tag，返回 null —— UI 侧据此不显示，无需迁移任何旧数据。
+     *
+     * 直接由 tags 派生而非存字段，因此 [withNote] 改写 tags 后仍能正确反映
+     * （改写只替换 `note:` 前缀的 tag，`ver:` 原样保留）。
+     */
+    val appVersion: String?
+        get() = backups.asSequence()
+            .mapNotNull { ResticVersionTag.fromTags(it.tags) }
+            .firstOrNull()
 
     /** 是否同一批次（跨刷新定位用：id 会随备注改动变化，包名/用户/时间不会）。 */
     fun sameGroupAs(other: ResticBackupGroup): Boolean =
