@@ -20,6 +20,7 @@ import com.xayah.core.model.util.formatSize
 import com.xayah.core.model.util.formatToStorageSizePerSecond
 import com.xayah.core.model.progressStatKey
 import com.xayah.core.model.dedupRatioOf
+import com.xayah.core.model.restic.ResticNoteTag
 import com.xayah.core.rootservice.service.RemoteRootService
 import com.xayah.core.service.util.CommonBackupUtil
 import com.xayah.core.service.util.PackagesBackupUtil
@@ -149,6 +150,13 @@ internal class BackupServiceLocalImpl @Inject constructor() : AbstractBackupServ
                 val repoPath = getResticRepoPath()
                 val password = getResticPassword()
                 val tag = "user_${p.userId}-${p.packageName}-$mBackupTimestamp-${type.type}"
+                // 备注是批次属性，只写在本批次的第一条快照（apk）上，避免每条快照各存一份。
+                // 读取侧按「整组 tags 里找 note: 前缀」还原，无需逐条冗余。
+                val note = if (type == DataType.PACKAGE_APK) packageNoteOf(p.packageName) else null
+                val tags = buildList {
+                    add(tag)
+                    ResticNoteTag.toTag(note)?.let(::add)
+                }
                 val cancelId = System.nanoTime()
 
                 // 登记到取消链路：cancel() 通过 mCurrentBackupCancelId 调 cancelRusticBackup；
@@ -173,7 +181,7 @@ internal class BackupServiceLocalImpl @Inject constructor() : AbstractBackupServ
                         dataType = type,
                         repositoryPath = repoPath,
                         password = password,
-                        tags = listOf(tag),
+                        tags = tags,
                         cancelId = cancelId,
                         // 实时进度只写内存 StateFlow（进程内），不再高频 upsert Room content
                         onProgress = { readBytes, writtenSpeed, writtenBytes ->

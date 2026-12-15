@@ -5,6 +5,7 @@ import android.util.Log
 import com.xayah.core.model.DataType
 import com.xayah.core.model.restic.ResticBackupApp
 import com.xayah.core.model.restic.ResticBackupFiles
+import com.xayah.core.model.restic.ResticNoteTag
 import com.xayah.core.rootservice.service.RemoteRootService
 import com.xayah.core.rootservice.ICallback
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -58,7 +59,10 @@ class ResticRepository @Inject constructor(
 
                 val tags = tagsFlat.split(31.toChar()).filter { it.isNotEmpty() }
 
-                tags.forEach { tag ->
+                // 备注是批次属性：本快照只要带了 note: 就直接取；同批次其他 DataType 未带也无需冗余
+                val note = ResticNoteTag.fromTags(tags)
+
+                tags.filterNot { ResticNoteTag.isNoteTag(it) }.forEach { tag ->
                     val parts = tag.split("-")
                     // 标签格式: user_0-com.package.name-1768755852316-apk
                     if (parts.size >= 4 && parts[0].startsWith("user_")) {
@@ -86,7 +90,8 @@ class ResticRepository @Inject constructor(
                                     snapshotId = snapshotId,
                                     snapshotTime = snapshotTime,
                                     tags = tags,
-                                    totalBytesProcessed = totalBytesProcessed
+                                    totalBytesProcessed = totalBytesProcessed,
+                                    note = note,
                                 ))
                             }
                         } catch (e: Exception) {
@@ -351,8 +356,9 @@ class ResticRepository @Inject constructor(
                 // paths_flat / tags_flat 使用 char(31) 作为分隔符
                 val paths = pathsFlat.split(31.toChar()).filter { it.isNotEmpty() }
                 val tags = tagsFlat.split(31.toChar()).filter { it.isNotEmpty() }
+                val note = ResticNoteTag.fromTags(tags)
 
-                tags.forEach { tag ->
+                tags.filterNot { ResticNoteTag.isNoteTag(it) }.forEach { tag ->
                     val parts = tag.split("-")
                     // 标签格式: mediaName-timestamp-filesbackup/filesconfig
                     if (parts.size >= 3) {
@@ -375,7 +381,8 @@ class ResticRepository @Inject constructor(
                                     snapshotId = snapshotId,
                                     snapshotTime = snapshotTime,
                                     tags = tags,
-                                    totalBytesProcessed = totalBytesProcessed
+                                    totalBytesProcessed = totalBytesProcessed,
+                                    note = note,
                                 ))
                             }
                         } catch (e: Exception) {
@@ -388,6 +395,39 @@ class ResticRepository @Inject constructor(
             return files
         } finally {
             db.close()
+        }
+    }
+
+    /**
+     * 设置 / 修改 / 删除快照备注。
+     *
+     * 语义是**覆盖**：传入新备注即替换旧的 `note:` tag；传空串即删除备注。
+     * 底层因 restic 快照内容寻址会产生新 snapshot id，本方法把结果封装成
+     * [SnapshotNoteResult]，调用方需按 [SnapshotNoteResult.newId] 更新引用（若 changed）。
+     *
+     * @return null 表示原生调用失败
+     */
+    suspend fun setSnapshotNote(
+        repoPath: String,
+        password: String,
+        snapshotId: String,
+        note: String,
+    ): SnapshotNoteResult? = withContext(Dispatchers.IO) {
+        try {
+            val result = rootService.setRusticSnapshotNote(repoPath, password, snapshotId, note)
+            val json = result.getOrElse {
+                Log.e(TAG, "设置备注失败: ${it.message}", it)
+                return@withContext null
+            }
+            val obj = org.json.JSONObject(json)
+            SnapshotNoteResult(
+                oldId = obj.optString("oldId", snapshotId),
+                newId = obj.optString("newId", snapshotId),
+                changed = obj.optBoolean("changed", false),
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "设置备注异常: ${e.message}", e)
+            null
         }
     }
 
@@ -625,6 +665,23 @@ data class ResticSnapshot(
     val tags: List<String>,
     val summary: SnapshotSummary? = null
 )
+
+/**
+ * 设置备注后的快照 id 变化结果。
+ *
+ * @param oldId 原快照 id
+ * @param newId 改写后的快照 id；[changed] 为 false 时与 [oldId] 相同
+ * @param changed 仓库是否真的被改动；false = 备注本就相同，无新快照产生
+ */
+@Serializable
+data class SnapshotNoteResult(
+    val oldId: String,
+    val newId: String,
+    val changed: Boolean,
+) {
+    /** 备注是否成功写入（无变化也算成功，因为目标状态已达成）。 */
+    val isSuccess: Boolean get() = newId.isNotEmpty()
+}
 
 @Serializable
 data class SnapshotSummary(

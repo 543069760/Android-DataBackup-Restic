@@ -83,6 +83,8 @@ interface IRemoteRootService {
     String restoreRusticSnapshotsBatch(String repositoryPath, String password, in List<String> snapshotIds, in List<String> destinationPaths, in List<String> includeGlobs, in Map options);
     void checkRusticRepository(String repositoryPath, String password, in Map options);
     void forgetRusticSnapshot(String repositoryPath, String password, in Map options, String snapshotId);
+
+    String setRusticSnapshotNote(String repositoryPath, String password, in Map options, String snapshotId, String note);
     void pruneRusticRepository(String repositoryPath, String password, in Map options, String maxUnused, boolean instantDelete);
     void listRusticSnapshotsDb(String repositoryPath, String password, in Map options, String dbPath);
     String opendalList(String scheme, String path, in Map options);

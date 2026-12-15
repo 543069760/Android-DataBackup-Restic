@@ -72,7 +72,8 @@ class ResticRestoreViewModel @Inject constructor(
     private val rootService: RemoteRootService,
     private val resticRepoLocator: ResticRepoLocator,
     private val appsDao: PackageDao,
-    savedStateHandle: SavedStateHandle
+    savedStateHandle: SavedStateHandle,
+    private val noteCoordinator: ResticNoteWriteCoordinator
 ) : ViewModel() {
 
     companion object {
@@ -124,6 +125,13 @@ class ResticRestoreViewModel @Inject constructor(
     // 与 buildGroupedBackups/selectedKeys/聚合逻辑完全解耦，只是 UI 展示数据源。
     private val _userList = MutableStateFlow<List<UserInfo>>(emptyList())
     val userList: StateFlow<List<UserInfo>> = _userList.asStateFlow()
+
+    /**
+     * 最近一次备注改动后的分组，供详情页「原地刷新」。
+     *
+     * 放在 ViewModel 而不是页面本地状态，是为了横竖屏重建时备注不回退；
+     * 详情页用 [ResticBackupGroup.sameGroupAs] 判断是否与当前页同批次。
+     */
 
     fun toggleGroupedMode() {
         _groupedMode.value = !_groupedMode.value
@@ -543,6 +551,70 @@ class ResticRestoreViewModel @Inject constructor(
             false
         }
     }
+
+    /**
+     * 把备注写入交给应用级协调器：不绑定页面生命周期，页面销毁不会中断写入。
+     *
+     * restic 快照内容寻址，改 tag 会产生新 snapshot id，因此成功后必须：
+     *   1. 把批内该快照 id 换成新 id（协调器保存，详情页/列表页都据此派生展示）；
+     *   2. 清掉可能失效的本地缓存，避免继续展示旧 tag。
+     *
+     * 幂等：同一批次写入进行中时返回 false，调用方据此忽略重复请求。
+     *
+     * @param note 新备注；空白表示删除备注
+     * @return true = 已提交；false = 该批次已有写入在进行
+     */
+    fun submitGroupNote(group: ResticBackupGroup, note: String): Boolean =
+        noteCoordinator.submit(group.noteKey) {
+            writeGroupNote(group, note)
+        }
+
+    /** 实际写入逻辑，由协调器在自己的作用域里调用。 */
+    private suspend fun writeGroupNote(group: ResticBackupGroup, note: String): GroupNoteUpdate? =
+        withContext(Dispatchers.IO) {
+            val repo = resolveRestoreRepo()
+            if (repo == null) {
+                Log.w("ResticNote", "setGroupNote: repository not resolved")
+                return@withContext null
+            }
+            val (repoPath, password) = repo
+
+            // 备注固定挂在 apk 上；没有 apk 时退回第一条，保证历史数据也能补备注
+            val host = group.noteHost()
+            if (host == null) {
+                Log.w("ResticNote", "setGroupNote: group has no backup entry")
+                return@withContext null
+            }
+
+            val sanitized = com.xayah.core.model.restic.ResticNoteTag.sanitize(note)
+            Log.d("ResticNote", "setGroupNote pkg=${group.packageName} ts=${group.timestamp} host=${host.snapshotId} note=$sanitized")
+
+            val result = resticRepo.setSnapshotNote(
+                repoPath = repoPath,
+                password = password,
+                snapshotId = host.snapshotId,
+                note = sanitized.orEmpty(),
+            ) ?: return@withContext null
+
+            Log.d("ResticNote", "setGroupNote result old=${result.oldId} new=${result.newId} changed=${result.changed}")
+            val updated = group.withNote(
+                note = sanitized,
+                newHostSnapshotId = result.newId.takeIf { result.changed && it != host.snapshotId },
+            )
+            if (result.changed) {
+                // 快照 id 已变，缓存的 apps db 里还是旧 id → 删掉，下次加载走仓库重建
+                runCatching { shared.appsDbFile("local").delete() }
+                hasLoaded = false
+            }
+            GroupNoteUpdate(updated, result.changed)
+        }
+
+    /** 备注意见写入状态（跨页面共享，见 [ResticNoteWriteCoordinator]）。 */
+    val noteRunning: StateFlow<Set<String>> = noteCoordinator.running
+    val noteGroups: StateFlow<Map<String, ResticBackupGroup>> = noteCoordinator.groups
+
+    /** 读取并清除该批次的写入失败标记；true 表示需要向用户提示失败。 */
+    fun consumeNoteFailure(key: String): Boolean = noteCoordinator.consumeFailure(key)
 
     suspend fun refreshLocalDatabase(backupDir: String) {
         Log.d("ResticRestore", "刷新本地数据库: $backupDir")

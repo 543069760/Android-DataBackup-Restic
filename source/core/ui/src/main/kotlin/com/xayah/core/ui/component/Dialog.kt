@@ -440,6 +440,8 @@ suspend fun DialogState.edit(
     singleLine: Boolean = true,
     label: String? = null,
     desc: String? = null,
+    /** 可选输入过滤器：每次输入即时套用，用于剔除不允许的字符并限制长度。 */
+    inputFilter: ((String) -> String)? = null,
 ) = open(
     initialState = defValue,
     title = title,
@@ -451,7 +453,7 @@ suspend fun DialogState.edit(
                 value = uiState.value,
                 singleLine = singleLine,
                 onValueChange = {
-                    uiState.value = it
+                    uiState.value = inputFilter?.invoke(it) ?: it
                 },
                 label = if (label == null) {
                     null

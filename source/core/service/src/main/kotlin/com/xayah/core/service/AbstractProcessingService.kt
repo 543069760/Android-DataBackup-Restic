@@ -270,6 +270,31 @@ internal abstract class AbstractProcessingService : Service() {
     }
 
     /**
+     * 本次任务的应用维度备注：key = packageName，value = 已规整的备注原文。
+     *
+     * 刻意**不落库**：备注的权威副本只存在于 restic 仓库（快照的 `note:` tag）里，
+     * 这里是「UI 输入 → 建快照」的一次性内存传递通道。任务结束即失效，
+     * 恢复列表展示时由仓库解析结果驱动（见 ResticNoteTag / ResticBackupApp.note）。
+     */
+    @Volatile
+    private var mPackageNotes: Map<String, String> = emptyMap()
+
+    /**
+     * 设置本次备份的应用维度备注。
+     *
+     * 必须在 [initialize] 之前调用：备注在 onInitializing 之后、建快照之前被读取，
+     * 晚于该时点设置不会影响已经开始的批次。
+     *
+     * @param notes key = packageName，value = 用户输入原文（内部已做 ResticNoteTag.sanitize）
+     */
+    fun setPackageNotes(notes: Map<String, String>) {
+        mPackageNotes = notes
+    }
+
+    /** 读取某个包的备注；无备注返回 null。 */
+    protected fun packageNoteOf(packageName: String): String? = mPackageNotes[packageName]
+
+    /**
      * 检查是否已请求取消
      */
     protected fun isCanceled(): Boolean = mIsCanceled

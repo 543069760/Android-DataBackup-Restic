@@ -123,6 +123,10 @@ class ResticRepositorySftp @Inject constructor(
         cloudEntity: CloudEntity, password: String, snapshotId: String
     ): Boolean = forgetSnapshotFromSftp(cloudEntity, password, snapshotId)
 
+    override suspend fun setSnapshotNote(
+        cloudEntity: CloudEntity, password: String, snapshotId: String, note: String
+    ): SnapshotNoteResult? = setSnapshotNoteFromSftp(cloudEntity, password, snapshotId, note)
+
     override suspend fun pruneRepository(
         cloudEntity: CloudEntity, password: String
     ): Boolean = pruneSftpRepository(cloudEntity, password)
@@ -334,6 +338,29 @@ class ResticRepositorySftp @Inject constructor(
         try {
             shared.rootService.forgetRusticSnapshot(session.restUrl, password, snapshotId, emptyMap()).isSuccess
         } catch (e: Exception) { false } finally {
+            stopServe(session)
+        }
+    }
+
+    // setSnapshotNoteFromSftp —— 备注为仓库内 tag，需在同一 serve 会话内完成
+    suspend fun setSnapshotNoteFromSftp(
+        cloudEntity: CloudEntity, password: String, snapshotId: String, note: String
+    ): SnapshotNoteResult? = withContext(Dispatchers.IO) {
+        val session = startServe(cloudEntity, cloudEntity.remote)
+        try {
+            val json = shared.rootService
+                .setRusticSnapshotNote(session.restUrl, password, snapshotId, note, emptyMap())
+                .getOrElse { return@withContext null }
+            val obj = org.json.JSONObject(json)
+            SnapshotNoteResult(
+                oldId = obj.optString("oldId", snapshotId),
+                newId = obj.optString("newId", snapshotId),
+                changed = obj.optBoolean("changed", false),
+            )
+        } catch (e: Exception) {
+            Log.e(ResticShared.TAG, "setSnapshotNoteFromSftp 异常", e)
+            null
+        } finally {
             stopServe(session)
         }
     }

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
+use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -10,7 +11,8 @@ use rustic_core::{
     BackupOptions, CheckOptions, ConfigOptions, Credentials, Excludes, FdSource,
     IndexedFullStatus, KeyOptions, LimitOption, LocalDestination, LsOptions, OpenStatus, PathList,
     PruneOptions, Repository, RepositoryBackends, RepositoryOptions, RestoreOptions,
-    SnapshotOptions, WriteBackend,
+    SnapshotOptions, StringList, WriteBackend,
+    repofile::SnapshotModification,
 };
 
 use crate::Result;
@@ -592,6 +594,95 @@ pub fn forget_snapshot(
 
     Ok(())
 }
+
+/// 改写某个快照的用户备注 tag（`note:` 前缀），保持其余 tag 原样。
+///
+/// restic 快照文件是内容寻址的：改了 tags 就等于换了文件，必然产生新 snapshot id。
+/// 因此「改备注」在本仓库里是 **新建 + 删旧** 的原子替换：
+///   1. 读出原快照，移除所有已有 `note:` tag；
+///   2. `note` 非空时加入 `note:<note>`，为空则只做移除（= 删除备注）；
+///   3. `save_snapshots_with_ids` 写入新快照并返回新 id，`delete_snapshots` 删除旧 id。
+///
+/// 只动 `note:` 前缀的 tag，业务 tag（`user_x-pkg-ts-type`）与其它自定义 tag 一律保留，
+/// 不会影响既有解析逻辑。
+///
+/// 返回新旧快照 id 的 JSON：`{"oldId":"...","newId":"...","changed":true|false}`。
+/// `changed=false` 表示备注本就相同，仓库未被改动（不产生新 id，避免无意义的历史膨胀）。
+pub fn set_snapshot_note(
+    repository_path: &str,
+    password: &str,
+    options: &HashMap<String, String>,
+    snapshot_id: &str,
+    note: &str,
+) -> Result<String> {
+    let repo = open_repository(repository_path, password, options)?;
+    let mut snapshot = repo.get_snapshot_from_str(snapshot_id, |_| true)?;
+    let old_id = snapshot.id.to_string();
+
+    // 只挑出 note: 前缀的 tag 作为待移除项，其余 tag 不参与任何修改
+    let existing_note_tags = snapshot
+        .tags
+        .iter()
+        .filter(|t| t.starts_with(NOTE_TAG_PREFIX))
+        .map(|t| StringList::from_str(t))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+
+    let trimmed = note.trim();
+    let desired = if trimmed.is_empty() {
+        None
+    } else {
+        Some(format!("{NOTE_TAG_PREFIX}{trimmed}"))
+    };
+
+    // 备注已一致时直接返回，不写仓库（幂等，避免每次点开就产生新快照）
+    let current_note = snapshot
+        .tags
+        .iter()
+        .find(|t| t.starts_with(NOTE_TAG_PREFIX))
+        .map(ToString::to_string);
+    if current_note == desired {
+        return Ok(format!(
+            "{{\"oldId\":\"{old_id}\",\"newId\":\"{old_id}\",\"changed\":false}}"
+        ));
+    }
+
+    let mut modification = SnapshotModification::default();
+    if !existing_note_tags.is_empty() {
+        modification = modification.remove_tags(existing_note_tags);
+    }
+    if let Some(ref new_tag) = desired {
+        modification = modification.add_tags(vec![StringList::from_str(new_tag)?]);
+    }
+    let changed = snapshot.modify(&modification)?;
+    if !changed {
+        return Ok(format!(
+            "{{\"oldId\":\"{old_id}\",\"newId\":\"{old_id}\",\"changed\":false}}"
+        ));
+    }
+
+    // 写入新快照并直接拿到新 id：snapshot id 是「加密后密文」的哈希，nonce 随机，
+    // 写之前无法预测，只能由写入方返回。「新建 + 删旧」的顺序保证中途失败最坏是
+    // 留下一条重复快照（由 prune 清理），不会丢数据。
+    // 旧 id 必须先在 save 之前取出 —— 新方法虽不改动入参，但保持这个顺序更直观。
+    let old_snapshot_id = snapshot.id;
+    let new_ids = repo.save_snapshots_with_ids(vec![snapshot])?;
+    // 新快照此刻已落盘；删除旧 id 即完成「覆盖」
+    repo.delete_snapshots(&[old_snapshot_id])?;
+
+    // 直接使用写入返回的 id，不再 get_all_snapshots() 反查全仓库。
+    // 反查会为每条快照各下载一次，在云端是可感知的主要耗时。
+    let saved_id = new_ids
+        .first()
+        .map(ToString::to_string)
+        .unwrap_or_else(|| old_id.clone());
+
+    Ok(format!(
+        "{{\"oldId\":\"{old_id}\",\"newId\":\"{saved_id}\",\"changed\":true}}"
+    ))
+}
+
+/// 备注 tag 前缀，必须与 Kotlin 侧 ResticNoteTag.PREFIX 保持一致。
+const NOTE_TAG_PREFIX: &str = "note:";
 
 /// 改写既有仓库 config 文件中的 `extra_verify` 标志（不改 rustic_core 自身）。
 ///

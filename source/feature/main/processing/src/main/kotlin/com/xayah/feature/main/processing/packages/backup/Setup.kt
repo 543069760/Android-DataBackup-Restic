@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -42,14 +43,21 @@ import com.xayah.core.model.StorageMode
 import com.xayah.core.ui.component.Clickable
 import com.xayah.core.ui.component.LocalSlotScope
 import com.xayah.core.ui.component.confirm
+import com.xayah.core.ui.component.edit
 import com.xayah.core.ui.component.PackageIcons
 import com.xayah.core.ui.component.Selectable
 import com.xayah.core.ui.component.Switchable
 import com.xayah.core.ui.component.Title
+import com.xayah.core.ui.component.TitleSmallText
 import com.xayah.core.ui.component.paddingHorizontal
 import com.xayah.core.ui.component.paddingTop
 import com.xayah.core.ui.component.paddingVertical
+import com.xayah.core.ui.component.paddingBottom
 import com.xayah.core.ui.component.select
+import com.xayah.core.ui.model.DialogAction
+import com.xayah.core.ui.theme.ThemedColorSchemeKeyTokens
+import com.xayah.core.ui.theme.value
+import androidx.compose.ui.text.font.FontWeight
 import com.xayah.core.ui.route.MainRoutes
 import com.xayah.core.ui.token.SizeTokens
 import com.xayah.core.ui.util.LocalNavController
@@ -61,6 +69,12 @@ import com.xayah.feature.main.processing.R
 import com.xayah.feature.main.processing.SetCloudEntity
 import com.xayah.feature.main.processing.UpdateApps
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+
+/**
+ * 选中应用数超过该阈值时，从「统一备注」切到「按应用备注」需二次确认，
+ * 并建议继续用统一备注或分批备份。
+ */
+private const val NOTE_PER_APP_WARN_THRESHOLD = 8
 
 @ExperimentalCoroutinesApi
 @ExperimentalFoundationApi
@@ -102,6 +116,8 @@ fun PagePackagesBackupProcessingSetup(localNavController: NavHostController, vie
                             || (uiState.cloudEntity != null && isTesting.not()),
                     onClick = {
                         viewModel.launchOnIO {
+                            // 备注在进入处理页前一次性算好，随 FinishSetup 下发到 service
+                            val notes = viewModel.buildNotesForSubmit(viewModel.packages.value)
                             // 目标 userId 集合：各包 userId 去重，排除主用户 0
                             val userIds = viewModel.packages.value
                                 .map { it.userId }
@@ -110,7 +126,7 @@ fun PagePackagesBackupProcessingSetup(localNavController: NavHostController, vie
 
                             // 无次级用户 → 照旧启动
                             if (userIds.isEmpty()) {
-                                viewModel.emitIntent(FinishSetup(navController = localNavController))
+                                viewModel.emitIntent(FinishSetup(navController = localNavController, notes = notes))
                                 return@launchOnIO
                             }
 
@@ -118,7 +134,7 @@ fun PagePackagesBackupProcessingSetup(localNavController: NavHostController, vie
                             while (true) {
                                 val locked = viewModel.queryLockedUserIds(userIds)
                                 if (locked.isEmpty()) {
-                                    viewModel.emitIntent(FinishSetup(navController = localNavController))
+                                    viewModel.emitIntent(FinishSetup(navController = localNavController, notes = notes))
                                     return@launchOnIO
                                 }
                                 // 存在锁定用户 → 弹对话框提示去分身解锁
@@ -241,6 +257,119 @@ fun PagePackagesBackupProcessingSetup(localNavController: NavHostController, vie
                         PackageIcons(modifier = Modifier.paddingTop(SizeTokens.Level8), packages = packages)
                     }
                 )
+            }
+            Title(title = stringResource(id = R.string.backup_note)) {
+                val perApp by viewModel.notePerApp.collectAsStateWithLifecycle()
+                val batchNote by viewModel.noteBatch.collectAsStateWithLifecycle()
+                val perPkgNotes by viewModel.notePerPackage.collectAsStateWithLifecycle()
+                val noteModeText = stringResource(R.string.backup_note_mode_batch)
+                val notePerAppText = stringResource(R.string.backup_note_mode_per_app)
+                val switchTitle = stringResource(R.string.backup_note_switch_title)
+                val switchConfirm = stringResource(R.string.backup_note_switch_confirm)
+                val switchCancel = stringResource(R.string.backup_note_switch_cancel)
+                val noteTitle = stringResource(R.string.backup_note)
+                val noteHint = stringResource(R.string.backup_note_hint)
+                val noteDesc = stringResource(R.string.backup_note_desc)
+                val switchMessageTemplate = stringResource(R.string.backup_note_switch_message)
+
+                // 模式切换放在标题下第一行：统一备注 / 按应用
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .paddingHorizontal(SizeTokens.Level16)
+                ) {
+                    val modes = listOf(false, true)
+                    val labels = listOf(noteModeText, notePerAppText)
+                    labels.forEachIndexed { index, label ->
+                        SegmentedButton(
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = labels.size),
+                            onClick = {
+                                val target = modes[index]
+                                if (target == perApp) return@SegmentedButton
+                                viewModel.launchOnIO {
+                                    // 超过 8 个应用切到「按应用」时二次确认，并建议改用统一备注
+                                    if (target && packages.size > NOTE_PER_APP_WARN_THRESHOLD) {
+                                        val message = switchMessageTemplate.format(packages.size)
+                                        val (dismiss, _) = dialogState.openWithActions(
+                                            initialState = Unit,
+                                            title = switchTitle,
+                                            actions = listOf(
+                                                DialogAction(text = switchConfirm),
+                                                DialogAction(text = switchCancel),
+                                            ),
+                                        ) { _ ->
+                                            Column {
+                                                Text(
+                                                    text = message,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = ThemedColorSchemeKeyTokens.OnSurfaceVariant.value
+                                                )
+                                            }
+                                        }
+                                        // 0 = 仍要按应用；1/-1 = 保持统一备注
+                                        viewModel.setNotePerApp(dismiss == 0)
+                                    } else {
+                                        viewModel.setNotePerApp(target)
+                                    }
+                                }
+                            },
+                            selected = index == if (perApp) 1 else 0
+                        ) {
+                            Text(label)
+                        }
+                    }
+                }
+
+                if (!perApp) {
+                    // 统一备注：一条输入，铺给本批次全部选中应用
+                    Clickable(
+                        title = stringResource(id = R.string.backup_note),
+                        value = batchNote.ifBlank { stringResource(id = R.string.backup_note_empty) },
+                        desc = stringResource(id = R.string.backup_note_desc),
+                        leadingIcon = ImageVector.vectorResource(id = R.drawable.ic_rounded_acute),
+                    ) {
+                        viewModel.launchOnIO {
+                            // 用 DismissState 区分确认/取消：取消时必须保留原备注，不能被默认值覆盖
+                            val (dismiss, text) = dialogState.edit(
+                                title = noteTitle,
+                                defValue = batchNote,
+                                label = noteHint,
+                                desc = noteDesc,
+                                inputFilter = com.xayah.core.model.restic.ResticNoteTag::filterInput,
+                            )
+                            if (dismiss.isConfirm) viewModel.setNoteBatch(text)
+                        }
+                    }
+                } else {
+                    // 按应用备注：逐行编辑，行尾显示已填内容
+                    TitleSmallText(
+                        modifier = Modifier
+                            .paddingHorizontal(SizeTokens.Level24)
+                            .paddingBottom(SizeTokens.Level8),
+                        text = stringResource(id = R.string.backup_note_per_app_desc),
+                        color = ThemedColorSchemeKeyTokens.OnSurfaceVariant.value,
+                        fontWeight = FontWeight.Normal,
+                    )
+                    packages.forEach { pkg ->
+                        Clickable(
+                            title = pkg.packageInfo.label,
+                            value = perPkgNotes[pkg.packageName]?.ifBlank { null }
+                                ?: stringResource(id = R.string.backup_note_empty),
+                            onClick = {
+                                viewModel.launchOnIO {
+                                    val (dismiss, text) = dialogState.edit(
+                                        title = pkg.packageInfo.label,
+                                        defValue = perPkgNotes[pkg.packageName].orEmpty(),
+                                        label = noteHint,
+                                        desc = noteDesc,
+                                        inputFilter = com.xayah.core.model.restic.ResticNoteTag::filterInput,
+                                    )
+                                    if (dismiss.isConfirm) viewModel.setNoteForPackage(pkg.packageName, text)
+                                }
+                            }
+                        )
+                    }
+                }
             }
             Title(title = stringResource(id = R.string.settings)) {
                 Switchable(

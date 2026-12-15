@@ -20,6 +20,7 @@ import com.xayah.core.model.CloudType
 import com.xayah.core.model.restic.ResticBackupApp
 import com.xayah.core.restic.ResticRepository
 import com.xayah.core.restic.CloudResticBackend
+import com.xayah.core.restic.ResticShared
 import com.xayah.core.rootservice.service.RemoteRootService
 import com.xayah.core.util.GsonUtil
 import com.xayah.core.util.decodeURL
@@ -63,7 +64,9 @@ class CloudRestoreViewModel @Inject constructor(
     private val appsDao: PackageDao,
     private val appsRepo: com.xayah.core.data.repository.AppsRepo,
     private val rootService: RemoteRootService,
-    private val cloudRepo: CloudRepository
+    private val cloudRepo: CloudRepository,
+    private val shared: ResticShared,
+    private val noteCoordinator: ResticNoteWriteCoordinator
 ) : ViewModel() {
 
     companion object {
@@ -79,6 +82,13 @@ class CloudRestoreViewModel @Inject constructor(
     // 用户 Tab 数据源：真实用户（含名称）。获取失败兜底空列表，绝不影响主加载。
     private val _userList = MutableStateFlow<List<UserInfo>>(emptyList())
     val userList = _userList.asStateFlow()
+
+    /**
+     * 最近一次备注改动后的分组，供详情页「原地刷新」。
+     *
+     * 放在 ViewModel 而不是页面本地状态，是为了横竖屏重建时备注不回退；
+     * 详情页用 [ResticBackupGroup.sameGroupAs] 判断是否与当前页同批次。
+     */
 
     // 已选 group 的 key 集合：随 ViewModel 存活。
     // 列表页 → 详情页 → 返回 不丢失；列表页被 pop 出栈（ViewModel 销毁）后重新进入即为全新空集合
@@ -229,6 +239,74 @@ class CloudRestoreViewModel @Inject constructor(
     /** 按账户类型解析 restic 仓库密码：委托到对应后端（账户级 extra 优先，回落 DataStore 全局值） */
     private suspend fun resolveResticPassword(cloudEntity: CloudEntity): String? =
         backend(cloudEntity).resolveResticPassword(cloudEntity)
+
+    /**
+     * 把备注写入交给应用级协调器：不绑定页面生命周期，页面销毁不会中断写入。
+     *
+     * 与本地版同构：备注是批次属性，固定挂在 apk 快照上（没有 apk 时退回第一条）。
+     * 改 tag 会产生新 snapshot id，云端缓存同样需要失效重建。
+     *
+     * 幂等：同一批次写入进行中时返回 false。
+     *
+     * @param note 新备注；空白表示删除备注
+     * @return true = 已提交；false = 该批次已有写入在进行
+     */
+    fun submitGroupNote(group: ResticBackupGroup, note: String): Boolean =
+        noteCoordinator.submit(group.noteKey) {
+            writeGroupNote(group, note)
+        }
+
+    /** 实际写入逻辑，由协调器在自己的作用域里调用。 */
+    private suspend fun writeGroupNote(group: ResticBackupGroup, note: String): GroupNoteUpdate? =
+        withContext(Dispatchers.IO) {
+            try {
+                val cloudEntity = cloudRepo.queryByName(accountName)
+                if (cloudEntity == null) {
+                    Log.w(TAG, "setGroupNote: 云端账户不存在: $accountName")
+                    return@withContext null
+                }
+                val host = group.noteHost()
+                if (host == null) {
+                    Log.w(TAG, "setGroupNote: 该组没有任何快照")
+                    return@withContext null
+                }
+                val backend = backend(cloudEntity)
+                val password = backend.resolveResticPassword(cloudEntity)
+                val sanitized = com.xayah.core.model.restic.ResticNoteTag.sanitize(note)
+                Log.d(TAG, "setGroupNote cloud=$accountName pkg=${group.packageName} ts=${group.timestamp} host=${host.snapshotId} note=$sanitized")
+
+                val result = backend.setSnapshotNote(
+                    cloudEntity = cloudEntity,
+                    password = password,
+                    snapshotId = host.snapshotId,
+                    note = sanitized.orEmpty(),
+                ) ?: return@withContext null
+
+                Log.d(TAG, "setGroupNote result old=${result.oldId} new=${result.newId} changed=${result.changed}")
+                val updated = group.withNote(
+                    note = sanitized,
+                    newHostSnapshotId = result.newId.takeIf { result.changed && it != host.snapshotId },
+                )
+                if (result.changed) {
+                    // 快照 id 已变，缓存里的 apps db 与内存分组都失效 → 删缓存并允许下次强制重建
+                    runCatching {
+                        shared.appsDbFile(encodeAccountId(accountName)).delete()
+                    }
+                    loadedAccountId = null
+                }
+                GroupNoteUpdate(updated, result.changed)
+            } catch (e: Exception) {
+                Log.e(TAG, "setGroupNote 异常: ${e.message}", e)
+                null
+            }
+        }
+
+    /** 备注写入状态（跨页面共享，见 [ResticNoteWriteCoordinator]）。 */
+    val noteRunning: StateFlow<Set<String>> = noteCoordinator.running
+    val noteGroups: StateFlow<Map<String, ResticBackupGroup>> = noteCoordinator.groups
+
+    /** 读取并清除该批次的写入失败标记；true 表示需要向用户提示失败。 */
+    fun consumeNoteFailure(key: String): Boolean = noteCoordinator.consumeFailure(key)
 
     fun setCloudEntity(accountName: String) {
         val cleanAccountName = accountName.replace("accountName=", "").decodeURL()

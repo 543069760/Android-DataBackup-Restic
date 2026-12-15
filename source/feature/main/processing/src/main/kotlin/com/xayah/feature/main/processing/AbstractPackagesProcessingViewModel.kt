@@ -19,7 +19,18 @@ import kotlinx.coroutines.flow.map
 data object UpdateApps : ProcessingUiIntent()
 data class UpdateAppsWithFilter(val packageNameFilter: String) : ProcessingUiIntent()
 data class SetCloudEntity(val name: String) : ProcessingUiIntent()
-data class FinishSetup(val navController: NavController) : ProcessingUiIntent()
+
+/**
+ * 进入处理页。
+ *
+ * @param notes 应用维度备注（key = packageName，value = 用户原文）。
+ *   为空表示本次不写备注；内部会经 ResticNoteTag 规整后以 `note:` tag 落进仓库。
+ */
+data class FinishSetup(
+    val navController: NavController,
+    val notes: Map<String, String> = emptyMap(),
+) : ProcessingUiIntent()
+
 data object GetUsers : ProcessingUiIntent()
 
 @ExperimentalCoroutinesApi

@@ -38,4 +38,17 @@
     <string name="restore_app_clone_host_step_main">步骤一：安装应用到主用户</string>
     <string name="restore_app_clone_host_step_clone">步骤二：在系统设置中开启该应用的分身</string>
     <string name="restore_app_clone_host_irreversible">顺序不可逆：先恢复分身、事后再去装主用户，分身图标也不会补出来，必须两步都通过后重新恢复一次分身。</string>
+
+    <string name="backup_note">备注</string>
+    <string name="backup_note_hint">为本次备份添加备注</string>
+    <string name="backup_note_mode_batch">统一备注</string>
+    <string name="backup_note_mode_per_app">按应用</string>
+    <string name="backup_note_desc">备注会随备份写入仓库，换设备后依然可见。</string>
+    <string name="backup_note_per_app_desc">每个应用单独填写备注，点按应用即可编辑。</string>
+    <string name="backup_note_empty">暂无备注</string>
+    <string name="backup_note_clear">清除</string>
+    <string name="backup_note_switch_title">切换为按应用备注？</string>
+    <string name="backup_note_switch_message">当前已选中 %1$d 个应用。逐个填写备注操作量较大：统一备注对本批次所有应用生效，若需要不同备注，建议分批备份。仍要继续按应用填写吗？</string>
+    <string name="backup_note_switch_confirm">按应用填写</string>
+    <string name="backup_note_switch_cancel">用统一备注</string>
 </resources>

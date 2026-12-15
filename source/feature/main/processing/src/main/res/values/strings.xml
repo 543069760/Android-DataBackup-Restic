@@ -41,4 +41,17 @@
     <string name="restore_app_clone_host_step_clone">Step 2: enable the app\'s clone in system settings</string>
     <string name="restore_app_clone_host_irreversible">The order cannot be reversed: restoring the clone first and installing the main user afterwards will not bring the clone icon back. Both steps must pass, then restore the clone once more.</string>
 
+    <string name="backup_note">Note</string>
+    <string name="backup_note_hint">Add a note for this backup</string>
+    <string name="backup_note_mode_batch">Single note</string>
+    <string name="backup_note_mode_per_app">Per app</string>
+    <string name="backup_note_desc">Written into the repository with the backup, so it stays visible after switching devices.</string>
+    <string name="backup_note_per_app_desc">Each app gets its own note. Tap an app to edit it.</string>
+    <string name="backup_note_empty">No note</string>
+    <string name="backup_note_clear">Clear</string>
+    <string name="backup_note_switch_title">Switch to per-app notes?</string>
+    <string name="backup_note_switch_message">%1$d apps are selected. Writing a separate note for each one takes a lot of taps. A single note applies to every app in this batch; to give apps different notes, back them up separately. Continue with per-app notes?</string>
+    <string name="backup_note_switch_confirm">Use per-app notes</string>
+    <string name="backup_note_switch_cancel">Use a single note</string>
+
 </resources>

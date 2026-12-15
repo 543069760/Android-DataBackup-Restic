@@ -5,6 +5,7 @@ import android.util.Log
 import com.xayah.core.model.DataType
 import com.xayah.core.model.restic.ResticBackupApp
 import com.xayah.core.model.restic.ResticBackupFiles
+import com.xayah.core.model.restic.ResticNoteTag
 import com.xayah.core.model.database.S3Extra
 import com.xayah.core.model.database.S3Protocol
 import com.xayah.core.util.encodeAccountId
@@ -120,7 +121,8 @@ class ResticShared @Inject constructor(
                 val tagsFlat = cursor.getString(2) ?: continue
                 val totalBytesProcessed = cursor.getLong(3)
                 val tags = tagsFlat.split(31.toChar()).filter { it.isNotEmpty() }
-                tags.forEach { tag ->
+                val note = ResticNoteTag.fromTags(tags)
+                tags.filterNot { ResticNoteTag.isNoteTag(it) }.forEach { tag ->
                     val parts = tag.split("-")
                     if (parts.size >= 4 && parts[0].startsWith("user_")) {
                         try {
@@ -142,7 +144,8 @@ class ResticShared @Inject constructor(
                                     packageName = packageName, userId = userId,
                                     timestamp = timestamp, dataType = dataType,
                                     snapshotId = snapshotId, snapshotTime = snapshotTime,
-                                    tags = tags, totalBytesProcessed = totalBytesProcessed
+                                    tags = tags, totalBytesProcessed = totalBytesProcessed,
+                                    note = note,
                                 ))
                             }
                         } catch (e: Exception) {
@@ -262,7 +265,8 @@ class ResticShared @Inject constructor(
                 val totalBytesProcessed = cursor.getLong(4)
                 val paths = pathsFlat.split(31.toChar()).filter { it.isNotEmpty() }
                 val tags = tagsFlat.split(31.toChar()).filter { it.isNotEmpty() }
-                tags.forEach { tag ->
+                val note = ResticNoteTag.fromTags(tags)
+                tags.filterNot { ResticNoteTag.isNoteTag(it) }.forEach { tag ->
                     val parts = tag.split("-")
                     if (parts.size >= 3) {
                         try {
@@ -279,7 +283,8 @@ class ResticShared @Inject constructor(
                                     mediaName = mediaName, fullPath = fullPath,
                                     timestamp = timestamp, dataType = dataType,
                                     snapshotId = snapshotId, snapshotTime = snapshotTime,
-                                    tags = tags, totalBytesProcessed = totalBytesProcessed
+                                    tags = tags, totalBytesProcessed = totalBytesProcessed,
+                                    note = note,
                                 ))
                             }
                         } catch (e: Exception) {

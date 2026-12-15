@@ -200,6 +200,27 @@ object Rustic {
         nativeForgetSnapshot(repositoryPath, password, optionKeys, optionValues, snapshotId)
     }
 
+    /**
+     * 设置/修改/删除某快照的用户备注（`note:` tag）。
+     *
+     * restic 快照是内容寻址的，改 tag 必然产生新 snapshot id，因此本方法是
+     * **新建 + 删旧** 的覆盖语义：只改 `note:` 前缀的 tag，业务 tag 与其它 tag 全部保留。
+     *
+     * @param note 新备注；空串表示删除备注
+     * @return JSON `{"oldId":"...","newId":"...","changed":bool}`；
+     *   `changed=false` 表示备注未变化、仓库未被改动（旧 id 依旧有效）
+     */
+    fun setSnapshotNote(
+        repositoryPath: String,
+        password: String,
+        snapshotId: String,
+        note: String,
+        options: Map<String, String> = emptyMap(),
+    ): String {
+        val (optionKeys, optionValues) = options.toKeyValueArrays()
+        return nativeSetSnapshotNote(repositoryPath, password, optionKeys, optionValues, snapshotId, note)
+    }
+
     fun pruneRepository(
         repositoryPath: String,
         password: String,
@@ -357,6 +378,15 @@ object Rustic {
         maxUnused: String,
         instantDelete: Boolean,
     )
+
+    private external fun nativeSetSnapshotNote(
+        repositoryPath: String,
+        password: String,
+        optionKeys: Array<String>,
+        optionValues: Array<String>,
+        snapshotId: String,
+        note: String,
+    ): String
 
     private external fun nativeListSnapshotsDb(
         repositoryPath: String,

@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,6 +53,8 @@ fun Clickable(
     enabled: Boolean = true,
     desc: String? = null,
     descPadding: Boolean = false,
+    /** 内容水平内边距；默认 24dp。详情页这类外层已自带边距的容器可传更小值以对齐。 */
+    horizontalPadding: Dp = SizeTokens.Level24,
     onClick: () -> Unit, indication: Indication? = ripple(),
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     content: @Composable BoxScope.() -> Unit
@@ -69,11 +72,11 @@ fun Clickable(
             Box(
                 modifier = if (descPadding) {
                     Modifier
-                        .paddingHorizontal(SizeTokens.Level24)
+                        .paddingHorizontal(horizontalPadding)
                         .paddingTop(SizeTokens.Level16)
                 } else {
                     Modifier
-                        .paddingHorizontal(SizeTokens.Level24)
+                        .paddingHorizontal(horizontalPadding)
                         .paddingVertical(SizeTokens.Level16)
                 },
                 contentAlignment = Alignment.Center
@@ -85,10 +88,10 @@ fun Clickable(
             TitleSmallText(
                 modifier = if (descPadding) {
                     Modifier
-                        .paddingHorizontal(SizeTokens.Level24)
+                        .paddingHorizontal(horizontalPadding)
                         .paddingBottom(SizeTokens.Level16)
                 } else {
-                    Modifier.paddingHorizontal(SizeTokens.Level24)
+                    Modifier.paddingHorizontal(horizontalPadding)
                 },
                 enabled = enabled,
                 text = desc,
@@ -108,9 +111,16 @@ fun Clickable(
     desc: String? = null,
     leadingContent: (@Composable RowScope.() -> Unit)? = null,
     trailingContent: (@Composable RowScope.() -> Unit)? = null,
+    horizontalPadding: Dp = SizeTokens.Level24,
     onClick: () -> Unit = {}
 ) {
-    Clickable(enabled = enabled, desc = desc, onClick = onClick, indication = if (readOnly) null else ripple()) {
+    Clickable(
+        enabled = enabled,
+        desc = desc,
+        horizontalPadding = horizontalPadding,
+        onClick = onClick,
+        indication = if (readOnly) null else ripple()
+    ) {
         Row(modifier = Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SizeTokens.Level16)) {
             if (leadingContent != null) leadingContent()
             Column(modifier = Modifier.weight(1f)) {
@@ -158,9 +168,17 @@ fun Clickable(
     trailingIcon: ImageVector? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     content: @Composable (ColumnScope.() -> Unit)? = null,
+    horizontalPadding: Dp = SizeTokens.Level24,
     onClick: () -> Unit = {}
 ) {
-    Clickable(enabled = enabled, desc = desc, onClick = onClick, indication = ripple(), interactionSource = interactionSource) {
+    Clickable(
+        enabled = enabled,
+        desc = desc,
+        horizontalPadding = horizontalPadding,
+        onClick = onClick,
+        indication = ripple(),
+        interactionSource = interactionSource
+    ) {
         Row(modifier = Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SizeTokens.Level16)) {
             if (leadingIcon != null) {
                 Icon(imageVector = leadingIcon, contentDescription = null, tint = LocalContentColor.current.withState(enabled))
@@ -423,12 +441,14 @@ fun Title(
     enabled: Boolean = true,
     title: String,
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    /** 标题水平内边距；默认 24dp。外层已自带边距的容器可传更小值以对齐内容。 */
+    horizontalPadding: Dp = SizeTokens.Level24,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column {
         TitleSmallText(
             modifier = Modifier
-                .paddingHorizontal(SizeTokens.Level24)
+                .paddingHorizontal(horizontalPadding)
                 .paddingVertical(SizeTokens.Level12),
             enabled = enabled,
             text = title,

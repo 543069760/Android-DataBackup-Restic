@@ -109,6 +109,14 @@ abstract class AbstractProcessingServiceProxy {
 
     suspend fun initialize() = getService().initialize()
 
+    /**
+     * 传递本次备份的应用维度备注（key = packageName）。
+     *
+     * 必须在 [initialize] 之前调用。备注不落库，只在内存里从 UI 传到建快照的那一刻，
+     * 最终以 `note:` tag 写进 restic 仓库，跟随仓库走。
+     */
+    suspend fun setPackageNotes(notes: Map<String, String>) = getService().setPackageNotes(notes)
+
     suspend fun preprocessing() = getService().preprocessing()
 
     suspend fun processing() = getService().processing()

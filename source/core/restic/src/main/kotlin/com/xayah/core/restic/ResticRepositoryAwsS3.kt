@@ -242,6 +242,27 @@ class ResticRepositoryAwsS3 @Inject constructor(
         } catch (e: Exception) { false }
     }
 
+    override suspend fun setSnapshotNote(
+        cloudEntity: CloudEntity, password: String, snapshotId: String, note: String
+    ): SnapshotNoteResult? = withContext(Dispatchers.IO) {
+        try {
+            val extra = ResticShared.json.decodeFromString<AwsS3Extra>(cloudEntity.extra)
+            val options = buildAwsS3BackendOptions(extra, cloudEntity.remote)
+            val json = shared.rootService
+                .setRusticSnapshotNote("opendal:s3", password, snapshotId, note, options)
+                .getOrElse { return@withContext null }
+            val obj = org.json.JSONObject(json)
+            SnapshotNoteResult(
+                oldId = obj.optString("oldId", snapshotId),
+                newId = obj.optString("newId", snapshotId),
+                changed = obj.optBoolean("changed", false),
+            )
+        } catch (e: Exception) {
+            Log.e(ResticShared.TAG, "setSnapshotNote(s3) 异常", e)
+            null
+        }
+    }
+
     override suspend fun pruneRepository(
         cloudEntity: CloudEntity, password: String
     ): Boolean = withContext(Dispatchers.IO) {

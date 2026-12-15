@@ -69,4 +69,13 @@
     <string name="restore_group_backup_count">共 %1$d 个备份</string>
     <string name="restore_user_id">分身用户ID %1$d</string>
     <string name="restore_user_all">全部用户</string>
+
+    <string name="backup_note">备注</string>
+    <string name="backup_note_hint">为本次备份添加备注</string>
+    <string name="backup_note_empty">暂无备注</string>
+    <string name="backup_note_clear">删除备注</string>
+    <string name="backup_note_edit_desc">备注随备份写入仓库。修改会覆盖旧备注，删除只移除备注本身。</string>
+    <string name="backup_note_save_failed">备注保存失败</string>
+    <string name="backup_note_saving">正在保存备注…</string>
+    <string name="backup_note_refreshing">备注已变更，正在刷新…</string>
 </resources>

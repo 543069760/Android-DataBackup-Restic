@@ -12,6 +12,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -208,6 +210,11 @@ fun ResticRestorePage(
         }
     }
 
+    // 备注写入状态与结果由应用级协调器统一提供（跨页面共享，不随页面销毁丢失）：
+    // 写入完成的行直接用协调器里的最新分组替换，无需重拉快照列表。
+    val noteRunning by viewModel.noteRunning.collectAsStateWithLifecycle()
+    val noteGroups by viewModel.noteGroups.collectAsStateWithLifecycle()
+
     RestoreScaffold(
         scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState()),
         title = if (selectedKeys.isNotEmpty())
@@ -375,7 +382,13 @@ fun ResticRestorePage(
                             filteredGroups.filter { it.userId == uid }
                         } ?: filteredGroups
 
-                        if (visibleGroups.isEmpty()) {
+                        // 叠加备注写入结果：已完成的批次直接用协调器里的最新分组替换，
+                        // 显示层因此无需重拉快照列表也能立刻看到新备注。
+                        val effectiveGroups = visibleGroups.map { g ->
+                            noteGroups[g.noteKey]?.takeIf { it.sameGroupAs(g) } ?: g
+                        }
+
+                        if (effectiveGroups.isEmpty()) {
                             // 有备份但无匹配结果
                             Box(
                                 modifier = Modifier.fillMaxSize(),
@@ -390,7 +403,7 @@ fun ResticRestorePage(
                             ) {
                                 if (groupedMode) {
                                     // ---- 聚合模式：同一 (userId, packageName) 只显示一行 ----
-                                    val grouped = visibleGroups
+                                    val grouped = effectiveGroups
                                         .groupBy { "${it.userId}-${it.packageName}" }
                                         .mapValues { entry -> entry.value.sortedByDescending { it.timestamp } }
                                         .values
@@ -421,6 +434,7 @@ fun ResticRestorePage(
                                                 if (!selectable) return@label
                                                 if (checked) selectExclusive(group) else selectedKeys.remove(groupKey(group))
                                             },
+                                            noteRunning = noteRunning,
                                             onSnapshotClick = { group ->
                                                 val groupJson = Json.encodeToString(group)
                                                 val encodedJson = URLEncoder.encode(groupJson, "UTF-8")
@@ -432,7 +446,7 @@ fun ResticRestorePage(
                                 } else {
                                     // ---- 平铺模式：原行为，每个快照一行 ----
                                     items(
-                                        visibleGroups,
+                                        effectiveGroups,
                                         key = { item: ResticBackupGroup -> "${item.userId}-${item.packageName}-${item.timestamp}" }
                                     ) { group: ResticBackupGroup ->
                                         val key = groupKey(group)
@@ -441,6 +455,7 @@ fun ResticRestorePage(
                                             group = group,
                                             selectable = selectable,
                                             selected = selectedKeys.contains(key),
+                                            noteWriting = noteRunning.contains(group.noteKey),
                                             onSelectedChange = { checked ->
                                                 // 仅可选（含 config）的分组可切换
                                                 if (!selectable) return@ResticBackupGroupItem
@@ -514,7 +529,81 @@ fun ResticRestorePage(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** 备注胶囊最大宽度：约占列表页可用宽度，超出后在胶囊内滚动，绝不溢出列表边界。 */
+private val NOTE_CHIP_MAX_WIDTH = 220.dp
+
+/**
+ * 备注胶囊：宽度随内容自适应，超过 [NOTE_CHIP_MAX_WIDTH] 后封顶并在胶囊内自动滚动。
+ *
+ * 备注最长 [com.xayah.core.model.restic.ResticNoteTag.MAX_LENGTH] 字符，中文长文本
+ * 在窄屏上很容易把整行撑出列表边界。这里做三件事：
+ *   1. 宽度上限 [NOTE_CHIP_MAX_WIDTH]，且父约束更小时以父约束为准，永不溢出列表；
+ *   2. 内容超出时才滚动（短备注保持自然宽度，不会被拉成一条长条）；
+ *   3. 单行显示，避免多行把列表行高撑得不一致。
+ *
+ * 用 `basicMarquee` 而不是 `horizontalScroll`：整行是 `combinedClickable`，
+ * 外层又是纵向 `LazyColumn`，横向拖拽手势会与纵向滚动竞争，实际几乎滑不动。
+ * `basicMarquee` 不接管手势，只按时间自动滚动，因此不受影响。
+ *
+ * 滚动生效的前提是「内容真实宽度 > 可用上限」：`basicMarquee` 会先用无限宽度
+ * 测量出内容真实宽度，再与父约束上限比较，只有溢出时才动画滚动。
+ * 因此这里只需给外层 `widthIn(max)`，**不能**再给 Text 加 `fillMaxWidth`，
+ * 否则短备注也会被拉成 [NOTE_CHIP_MAX_WIDTH] 的长条。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NoteChip(text: String) {
+    Surface(
+        modifier = Modifier
+            .padding(top = 4.dp)
+            .widthIn(max = NOTE_CHIP_MAX_WIDTH),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Text(
+            text = text,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            modifier = Modifier
+                .basicMarquee()
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+        )
+    }
+}
+
+/** 备注写入进行中的行标记：与备注胶囊同位置展示，明确「正在保存」。 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NoteWritingChip() {
+    Surface(
+        modifier = Modifier
+            .padding(top = 4.dp)
+            .widthIn(max = NOTE_CHIP_MAX_WIDTH),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(12.dp),
+                strokeWidth = 1.5.dp,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            Text(
+                text = stringResource(R.string.backup_note_saving),
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ResticBackupGroupItem(
     group: ResticBackupGroup,
@@ -524,6 +613,7 @@ fun ResticBackupGroupItem(
     iconVersion: Int = 0,                // 默认 0，兼容其它调用点
     selectable: Boolean = true,          // 是否可勾选（无 config 则不可）
     selected: Boolean = false,           // 当前是否已选
+    noteWriting: Boolean = false,        // 该批次备注正在写入
     onSelectedChange: (Boolean) -> Unit = {}   // 勾选切换回调
 ) {
     val hasConfigSnapshot = group.backups.any { it.dataType == DataType.PACKAGE_CONFIG }
@@ -630,6 +720,16 @@ fun ResticBackupGroupItem(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                // 用户备注：随仓库走，换设备后仍可见；未填写则不占位
+                // 写入期间显示「正在保存」，替代旧备注值，避免用户以为没生效
+                if (noteWriting) {
+                    NoteWritingChip()
+                } else {
+                    group.note?.let { note ->
+                        NoteChip(text = note)
+                    }
+                }
             }
 
             // 复选框常驻右侧，前置分隔线；尾部结构与 ResticAppGroupItem 的箭头区对齐
@@ -669,6 +769,7 @@ fun ResticAppGroupItem(
     selectedKeys: List<String>,
     onSnapshotSelect: (ResticBackupGroup, Boolean) -> Unit,
     onSnapshotClick: (ResticBackupGroup) -> Unit,
+    noteRunning: Set<String> = emptySet(),
 ) {
     val latest = snapshots.first()
     val arrowRotation by animateFloatAsState(if (expanded) 180f else 0f)
@@ -817,6 +918,7 @@ fun ResticAppGroupItem(
                         group = group,
                         selectable = selectable,
                         selected = selectedKeys.contains(key),
+                        noteWriting = noteRunning.contains(group.noteKey),
                         onSelectedChange = { checked -> onSnapshotSelect(group, checked) },
                         onClick = { onSnapshotClick(group) },
                         context = context,

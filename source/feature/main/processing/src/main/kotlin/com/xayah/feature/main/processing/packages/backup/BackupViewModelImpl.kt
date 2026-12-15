@@ -124,6 +124,8 @@ class BackupViewModelImpl @Inject constructor(
                         // 仓库可用性（exists + validate）由处理服务的 onTargetDirsCreated() 统一做一次，
                         // 此处只验证网络/凭据可达：云端每次检查都要走远程 IO，重复检查会把启动时间成倍拉长。
                         emitEffect(IndexUiEffect.DismissSnackbar)
+                        // 备注必须先于 initialize 下发（服务内建快照时读取），否则本批次不带备注
+                        mCloudService.setPackageNotes(intent.notes)
                         withMainContext {
                             intent.navController.popBackStack()
                             intent.navController.navigateSingle(MainRoutes.PackagesBackupProcessing.route)
@@ -175,6 +177,7 @@ class BackupViewModelImpl @Inject constructor(
                         Log.d("BackupOtg", "FinishSetup: OTG 校验通过 otgPath=$otgPath")
                         // ===== 检查通过，进入处理页 =====
                         emitEffect(IndexUiEffect.DismissSnackbar)
+                        mLocalService.setPackageNotes(intent.notes)
                         withMainContext {
                             intent.navController.popBackStack()
                             intent.navController.navigateSingle(MainRoutes.PackagesBackupProcessing.route)
@@ -213,6 +216,7 @@ class BackupViewModelImpl @Inject constructor(
                         }
                         // ===== 检查通过，进入处理页 =====
                         emitEffect(IndexUiEffect.DismissSnackbar)
+                        mLocalService.setPackageNotes(intent.notes)
                         withMainContext {
                             intent.navController.popBackStack()
                             intent.navController.navigateSingle(MainRoutes.PackagesBackupProcessing.route)
@@ -316,6 +320,50 @@ class BackupViewModelImpl @Inject constructor(
     private val _isTesting: MutableStateFlow<Boolean> = MutableStateFlow(false)
     private val _packages: MutableStateFlow<List<PackageEntity>> = MutableStateFlow(listOf())
     private val _packagesSize: MutableStateFlow<String> = MutableStateFlow("")
+
+    // ---- 备注（不落库，随仓库走）----
+    /** 是否按应用分别填写备注；false = 统一备注（默认） */
+    private val _notePerApp: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    /** 统一备注原文 */
+    private val _noteBatch: MutableStateFlow<String> = MutableStateFlow("")
+    /** 按应用备注：key = packageName */
+    private val _notePerPackage: MutableStateFlow<Map<String, String>> = MutableStateFlow(emptyMap())
+
+    val notePerApp: StateFlow<Boolean> = _notePerApp.stateInScope(false)
+    val noteBatch: StateFlow<String> = _noteBatch.stateInScope("")
+    val notePerPackage: StateFlow<Map<String, String>> = _notePerPackage.stateInScope(emptyMap())
+
+    fun setNotePerApp(perApp: Boolean) {
+        _notePerApp.value = perApp
+        // 切回统一备注时清掉分散的按应用输入，避免残留旧值被误写入
+        if (!perApp) _notePerPackage.value = emptyMap()
+    }
+
+    fun setNoteBatch(text: String) {
+        _noteBatch.value = text
+    }
+
+    fun setNoteForPackage(packageName: String, text: String) {
+        _notePerPackage.value = _notePerPackage.value.toMutableMap().apply {
+            if (text.isBlank()) remove(packageName) else put(packageName, text)
+        }
+    }
+
+    /**
+     * 汇总成下发到 service 的 packageName -> 备注 映射。
+     *
+     * 统一备注模式下，把同一条备注铺给本次选中的每个包（即「分别在不同 apk 传入同一个备注」）；
+     * 按应用模式下只取已填写的条目。空备注一律不产生条目，service 侧也就不会写 tag。
+     */
+    fun buildNotesForSubmit(selected: List<PackageEntity>): Map<String, String> {
+        return if (_notePerApp.value) {
+            _notePerPackage.value.filterValues { it.isNotBlank() }
+        } else {
+            val text = _noteBatch.value
+            if (text.isBlank()) emptyMap()
+            else selected.associate { it.packageName to text }
+        }
+    }
 
     val accounts: StateFlow<List<DialogRadioItem<Any>>> = _accounts.stateInScope(listOf())
     val isTesting: StateFlow<Boolean> = _isTesting.stateInScope(false)

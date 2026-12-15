@@ -12,5 +12,9 @@ data class ResticBackupFiles(
     val snapshotId: String,
     val snapshotTime: String,
     val tags: List<String>,
-    val totalBytesProcessed: Long = 0
-)
+    val totalBytesProcessed: Long = 0,
+    /** 用户备注（来自同批次快照上的 `note:` tag）；语义同 [ResticBackupApp.note]。 */
+    val note: String? = null,
+) {
+    fun noteFromTags(): String? = ResticNoteTag.fromTags(tags)
+}

@@ -78,4 +78,13 @@
     <string name="restore_group_backup_count">%1$d backups</string>
     <string name="restore_user_id">CloneUserID %1$d</string>
     <string name="restore_user_all">All users</string>
+
+    <string name="backup_note">Note</string>
+    <string name="backup_note_hint">Add a note for this backup</string>
+    <string name="backup_note_empty">No note</string>
+    <string name="backup_note_clear">Delete note</string>
+    <string name="backup_note_edit_desc">Stored in the repository with the backup. Editing replaces the old note; deleting only removes the note.</string>
+    <string name="backup_note_save_failed">Failed to save the note</string>
+    <string name="backup_note_saving">Saving note…</string>
+    <string name="backup_note_refreshing">Note changed, refreshing…</string>
 </resources>

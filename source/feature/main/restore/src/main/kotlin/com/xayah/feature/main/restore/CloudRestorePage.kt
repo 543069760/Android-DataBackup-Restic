@@ -166,6 +166,11 @@ fun CloudRestorePage(
         }
     }
 
+    // 备注写入状态与结果由应用级协调器统一提供（跨页面共享，不随页面销毁丢失）：
+    // 写入完成的行直接用协调器里的最新分组替换，无需重拉快照列表。
+    val noteRunning by viewModel.noteRunning.collectAsStateWithLifecycle()
+    val noteGroups by viewModel.noteGroups.collectAsStateWithLifecycle()
+
     RestoreScaffold(
         scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState()),
         title = if (selectedKeys.isNotEmpty())
@@ -327,7 +332,13 @@ fun CloudRestorePage(
                             filteredGroups
                         }
 
-                        if (visibleGroups.isEmpty()) {
+                        // 叠加备注写入结果：已完成的批次直接用协调器里的最新分组替换，
+                        // 显示层因此无需重拉快照列表也能立刻看到新备注。
+                        val effectiveGroups = visibleGroups.map { g ->
+                            noteGroups[g.noteKey]?.takeIf { it.sameGroupAs(g) } ?: g
+                        }
+
+                        if (effectiveGroups.isEmpty()) {
                             // 有备份但无匹配结果
                             Box(
                                 modifier = Modifier.fillMaxSize(),
@@ -342,7 +353,7 @@ fun CloudRestorePage(
                             ) {
                                 if (groupedMode) {
                                     // 聚合模式：按 (userId, packageName) 分组，每组一行，展开显示全部快照
-                                    val groupedList = visibleGroups
+                                    val groupedList = effectiveGroups
                                         .groupBy { appKey(it) }
                                         .values
                                         .map { list -> list.sortedByDescending { it.timestamp } }
@@ -391,7 +402,7 @@ fun CloudRestorePage(
                                 } else {
                                     // 平铺模式：原有逐快照行
                                     items(
-                                        visibleGroups,
+                                        effectiveGroups,
                                         key = { item: ResticBackupGroup -> "${item.userId}-${item.packageName}-${item.timestamp}" }
                                     ) { group: ResticBackupGroup ->
                                         val hasConfigSnapshot =

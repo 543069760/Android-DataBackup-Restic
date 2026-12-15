@@ -1394,6 +1394,10 @@ internal class RemoteRootServiceImpl(private val context: Context) : IRemoteRoot
         Rustic.forgetSnapshot(repositoryPath, password, snapshotId, options.toStringMap())
     }
 
+    override fun setRusticSnapshotNote(repositoryPath: String, password: String, options: MutableMap<Any?, Any?>?, snapshotId: String, note: String): String = synchronized(lock) {
+        Rustic.setSnapshotNote(repositoryPath, password, snapshotId, note, options.toStringMap())
+    }
+
     override fun pruneRusticRepository(repositoryPath: String, password: String, options: MutableMap<Any?, Any?>?, maxUnused: String, instantDelete: Boolean): Unit = synchronized(lock) {
         Rustic.pruneRepository(repositoryPath, password, maxUnused, options.toStringMap(), instantDelete)
     }

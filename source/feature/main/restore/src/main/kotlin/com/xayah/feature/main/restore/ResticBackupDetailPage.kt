@@ -13,13 +13,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -35,6 +43,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.rememberCoroutineScope
 import com.xayah.core.ui.component.LocalSlotScope
 import com.xayah.core.ui.component.confirm
+import com.xayah.core.ui.component.edit
+import com.xayah.core.ui.component.Clickable
 import com.xayah.core.ui.component.BodyMediumText
 import com.xayah.core.ui.component.PackageIconImage
 import com.xayah.core.ui.component.ProgressButton
@@ -56,17 +66,39 @@ fun ResticBackupDetailPage(
     group: ResticBackupGroup,
     viewModel: ResticRestoreViewModel = hiltViewModel()
 ) {
+    // 详情页数据：初始取导航参数；备注写入完成后协调器保存了最新分组（含新 snapshot id），
+    // 这里优先取它，实现「原地刷新」且横竖屏/来回导航都不回退。
+    // 删除备份仍走强制刷新（popBackStack + restic_needs_refresh）。
+    val noteGroups by viewModel.noteGroups.collectAsStateWithLifecycle()
+    val currentGroup = noteGroups[group.noteKey]
+        ?.takeIf { it.sameGroupAs(group) }
+        ?: group
+    // 该批次的备注写入是否进行中：跨页面共享，返回列表再进来也仍然为 true
+    val noteRunningSet by viewModel.noteRunning.collectAsStateWithLifecycle()
+    val noteWriting = noteRunningSet.contains(group.noteKey)
     val resticProgress by viewModel.resticProgress.collectAsStateWithLifecycle()
     val dialogState = LocalSlotScope.current!!.dialogSlot
     val coroutineScope = rememberCoroutineScope()
     val noticeText = stringResource(R.string.restore_dialog_notice)
-    val confirmDeleteText = stringResource(R.string.restore_confirm_delete_local_app, group.backups.size)
+    val confirmDeleteText = stringResource(R.string.restore_confirm_delete_local_app, currentGroup.backups.size)
+    // 备注编辑相关文案（放在 Composable 作用域内取，避免在 lambda 里调用 stringResource）
+    val noteEditTitle = stringResource(R.string.backup_note)
+    val noteHint = stringResource(R.string.backup_note_hint)
+    val noteEditDesc = stringResource(R.string.backup_note_edit_desc)
+    val noteFailedText = stringResource(R.string.backup_note_save_failed)
+
+    // 写入失败提示：协调器记失败标记，这里消费一次（页面销毁时也不会丢失，下次进入仍会提示）
+    LaunchedEffect(noteWriting) {
+        if (!noteWriting && viewModel.consumeNoteFailure(group.noteKey)) {
+            dialogState.confirm(title = noteFailedText, text = "")
+        }
+    }
     // 删除状态
     val isDeleting = resticProgress.isDeleting
     val deleteButtonEnabled = !isDeleting
 
     // 删除进度相关变量
-    val totalSnapshots = group.backups.size
+    val totalSnapshots = currentGroup.backups.size
     val totalSteps = totalSnapshots + 1
     val currentStep = if (isDeleting) {
         resticProgress.currentDataTypeIndex + 1
@@ -115,7 +147,7 @@ fun ResticBackupDetailPage(
                     enabled = deleteButtonEnabled,
                     text = if (isDeleting) {
                         if (currentStep <= totalSnapshots) {
-                            val currentDataType = getCurrentDataTypeName(group, currentIndex)
+                            val currentDataType = getCurrentDataTypeName(currentGroup, currentIndex)
                             stringResource(R.string.restore_deleting_snapshot, currentDataType, currentStep, totalSteps)
                         } else {
                             stringResource(R.string.restore_cleaning_storage, totalSteps, totalSteps)
@@ -130,7 +162,7 @@ fun ResticBackupDetailPage(
                                         title = noticeText,
                                         text = confirmDeleteText
                                     )) {
-                                    val success = viewModel.deleteLocalSnapshots(group)
+                                    val success = viewModel.deleteLocalSnapshots(currentGroup)
                                     if (success) {
                                         // 通知上一级列表页：需要强制刷新（绕过 hasLoaded 守卫）
                                         navController.previousBackStackEntry
@@ -159,20 +191,20 @@ fun ResticBackupDetailPage(
                 horizontalArrangement = Arrangement.spacedBy(SizeTokens.Level16)
             ) {
                 PackageIconImage(
-                    packageName = group.packageName,
+                    packageName = currentGroup.packageName,
                     size = SizeTokens.Level64,
                     accountId = "local"
                 )
 
                 Column {
-                    TitleLargeText(text = group.appLabel)
-                    val hasConfigSnapshot = group.backups.any { it.dataType == DataType.PACKAGE_CONFIG }
-                    if (group.userId != 0 || !hasConfigSnapshot) {
+                    TitleLargeText(text = currentGroup.appLabel)
+                    val hasConfigSnapshot = currentGroup.backups.any { it.dataType == DataType.PACKAGE_CONFIG }
+                    if (currentGroup.userId != 0 || !hasConfigSnapshot) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            if (group.userId != 0) {
+                            if (currentGroup.userId != 0) {
                                 Surface(
                                     color = MaterialTheme.colorScheme.secondaryContainer,
                                     shape = RoundedCornerShape(50)
@@ -184,13 +216,13 @@ fun ResticBackupDetailPage(
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
-                                val (chipBg, chipFg) = userChipColors(group.userId)
+                                val (chipBg, chipFg) = userChipColors(currentGroup.userId)
                                 Surface(
                                     color = chipBg,
                                     shape = RoundedCornerShape(50)
                                 ) {
                                     Text(
-                                        text = stringResource(R.string.restore_user_id, group.userId),
+                                        text = stringResource(R.string.restore_user_id, currentGroup.userId),
                                         color = chipFg,
                                         style = MaterialTheme.typography.labelSmall,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
@@ -213,12 +245,12 @@ fun ResticBackupDetailPage(
                         }
                     }
                     BodyMediumText(
-                        text = group.packageName,
+                        text = currentGroup.packageName,
                         color = ThemedColorSchemeKeyTokens.Outline.value
                     )
                     BodyMediumText(
                         text = DateUtil.formatTimestamp(
-                            group.timestamp,
+                            currentGroup.timestamp,
                             DateUtil.PATTERN_YMD_HMS
                         ),
                         color = ThemedColorSchemeKeyTokens.Outline.value
@@ -228,9 +260,69 @@ fun ResticBackupDetailPage(
 
             Spacer(modifier = Modifier.height(SizeTokens.Level24))
 
+            // 备注：可新增 / 修改 / 删除。改动只动 note: tag，不影响业务 tag
+            Title(
+                title = stringResource(R.string.backup_note),
+                horizontalPadding = 0.dp,
+            ) {
+                Clickable(
+                    title = stringResource(R.string.backup_note),
+                    value = when {
+                        noteWriting -> stringResource(R.string.backup_note_saving)
+                        else -> currentGroup.note ?: stringResource(R.string.backup_note_empty)
+                    },
+                    desc = stringResource(R.string.backup_note_edit_desc),
+                    leadingContent = { Icon(imageVector = Icons.Rounded.Edit, contentDescription = null) },
+                    // 写入期间禁用，避免重复点击产生多条快照
+                    enabled = !isDeleting && !noteWriting,
+                    // 与页面内容（图标/标题）左边缘对齐，而不是多缩进 24dp
+                    horizontalPadding = 0.dp,
+                    trailingContent = if (noteWriting) {
+                        {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(SizeTokens.Level20),
+                                strokeWidth = 2.dp,
+                            )
+                        }
+                    } else null,
+                ) {
+                    coroutineScope.launch {
+                        val (dismiss, text) = dialogState.edit(
+                            title = noteEditTitle,
+                            defValue = currentGroup.note.orEmpty(),
+                            label = noteHint,
+                            desc = noteEditDesc,
+                            // 即时剔除会破坏 tag/JSON 的字符并限制长度，避免落盘后出现边界问题
+                            inputFilter = com.xayah.core.model.restic.ResticNoteTag::filterInput,
+                        )
+                        if (dismiss.isConfirm) {
+                            // 提交即返回：写入在应用级作用域里跑，页面关闭/返回列表都不会中断。
+                            // 结果通过协调器状态回显，这里无需等待，也不做任何跨页面传值。
+                            viewModel.submitGroupNote(currentGroup, text)
+                        }
+                    }
+                }
+                // 已有备注时提供显式删除入口（清空文本也算删除，这里是为了更明确）
+                if (currentGroup.note != null) {
+                    Clickable(
+                        title = stringResource(R.string.backup_note_clear),
+                        leadingIcon = ImageVector.vectorResource(id = R.drawable.ic_rounded_cancel_circle),
+                        enabled = !isDeleting && !noteWriting,
+                        horizontalPadding = 0.dp,
+                    ) {
+                        viewModel.submitGroupNote(currentGroup, "")
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(SizeTokens.Level24))
+
             // 备份类型详情
-            Title(title = stringResource(R.string.restore_backup_type_details)) {
-                group.backups.forEach { backup ->
+            Title(
+                title = stringResource(R.string.restore_backup_type_details),
+                horizontalPadding = 0.dp,
+            ) {
+                currentGroup.backups.forEach { backup ->
                     Column(
                         modifier = Modifier.padding(vertical = SizeTokens.Level8)
                     ) {

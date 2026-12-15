@@ -87,6 +87,19 @@ interface CloudResticBackend {
         cloudEntity: CloudEntity, password: String, snapshotId: String
     ): Boolean
 
+    /**
+     * 设置 / 修改 / 删除快照备注（`note:` tag）。
+     *
+     * 各后端都在自己的 context 里拿到 repoPath/options 后转调
+     * `rootService.setRusticSnapshotNote`。因 restic 快照内容寻址，改 tag 会产生新 id，
+     * 返回 [SnapshotNoteResult] 供调用方更新引用。
+     *
+     * 默认实现返回 null（表示该后端未实现），避免新增方法立刻打断所有实现类。
+     */
+    suspend fun setSnapshotNote(
+        cloudEntity: CloudEntity, password: String, snapshotId: String, note: String
+    ): SnapshotNoteResult? = null
+
     suspend fun pruneRepository(
         cloudEntity: CloudEntity, password: String
     ): Boolean

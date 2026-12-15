@@ -784,6 +784,13 @@ class RemoteRootService(private val context: Context) {
     suspend fun forgetRusticSnapshot(repositoryPath: String, password: String, snapshotId: String, options: Map<String, String> = emptyMap()) =
         runCatching { getService().forgetRusticSnapshot(repositoryPath, password, options, snapshotId) }.onFailure(::reportFailure)
 
+    /**
+     * 设置/修改/删除快照备注（`note:` tag）。
+     * 覆盖语义：只改 note: 前缀的 tag，新建快照并删除旧的，返回新 id 的 JSON。
+     */
+    suspend fun setRusticSnapshotNote(repositoryPath: String, password: String, snapshotId: String, note: String, options: Map<String, String> = emptyMap()) =
+        runCatching { getService().setRusticSnapshotNote(repositoryPath, password, options, snapshotId, note) }.onFailure(::reportFailure)
+
     suspend fun pruneRusticRepository(repositoryPath: String, password: String, maxUnused: String, options: Map<String, String> = emptyMap(), instantDelete: Boolean = false) =
         runCatching { getService().pruneRusticRepository(repositoryPath, password, options, maxUnused, instantDelete) }.onFailure(::reportFailure)
 

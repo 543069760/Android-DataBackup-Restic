@@ -101,6 +101,10 @@ class ResticRepositoryWebdav @Inject constructor(
         cloudEntity: CloudEntity, password: String, snapshotId: String
     ): Boolean = forgetSnapshotFromWebdav(cloudEntity, password, snapshotId)
 
+    override suspend fun setSnapshotNote(
+        cloudEntity: CloudEntity, password: String, snapshotId: String, note: String
+    ): SnapshotNoteResult? = setSnapshotNoteFromWebdav(cloudEntity, password, snapshotId, note)
+
     override suspend fun pruneRepository(
         cloudEntity: CloudEntity, password: String
     ): Boolean = pruneWebdavRepository(cloudEntity, password)
@@ -279,6 +283,26 @@ class ResticRepositoryWebdav @Inject constructor(
             val options = buildWebdavBackendOptions(cloudEntity, cloudEntity.remote)
             shared.rootService.forgetRusticSnapshot("opendal:webdav", password, snapshotId, options).isSuccess
         } catch (e: Exception) { false }
+    }
+
+    // setSnapshotNoteFromWebdav —— 备注为仓库内 tag，走同一后端 options
+    suspend fun setSnapshotNoteFromWebdav(
+        cloudEntity: CloudEntity, password: String, snapshotId: String, note: String
+    ): SnapshotNoteResult? = withContext(Dispatchers.IO) {
+        try {
+            val options = buildWebdavBackendOptions(cloudEntity, cloudEntity.remote)
+            val json = shared.rootService
+                .setRusticSnapshotNote("opendal:webdav", password, snapshotId, note, options)
+                .getOrElse { return@withContext null }
+            SnapshotNoteResult(
+                oldId = org.json.JSONObject(json).optString("oldId", snapshotId),
+                newId = org.json.JSONObject(json).optString("newId", snapshotId),
+                changed = org.json.JSONObject(json).optBoolean("changed", false),
+            )
+        } catch (e: Exception) {
+            Log.e(ResticShared.TAG, "setSnapshotNoteFromWebdav 异常", e)
+            null
+        }
     }
 
     // pruneWebdavRepository —— 对应 pruneFtpRepository（--max-unused unlimited）
