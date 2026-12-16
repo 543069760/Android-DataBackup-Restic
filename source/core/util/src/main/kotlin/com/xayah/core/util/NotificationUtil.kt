@@ -60,13 +60,46 @@ object NotificationUtil {
         }
     }
 
-    fun getForegroundNotification(context: Context) = run {
-        val pendingIntent: PendingIntent = context.packageManager.getLaunchIntentForPackage(context.packageName).let { intent ->
-            PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
-        }
-
+    /**
+     * 前台服务常驻通知。
+     *
+     * 注意必须保证「永远能构造出合法通知」：本 app 的桌面入口全部是 activity-alias，
+     * 由 [com.xayah.core.util.AppIconUtil.apply] 动态启停，`getLaunchIntentForPackage`
+     * 可能返回 null；旧实现把返回值直接传给 `PendingIntent.getActivity`，在
+     * `startForeground()` 路径上抛 NPE 并被吞掉，导致前台服务永远无法提升
+     * （`startForegroundCount=0`），约 1 分钟后被系统按 FGS 超时杀掉整个进程。
+     */
+    fun getForegroundNotification(context: Context): android.app.Notification {
         createChannelIfNecessary(context)
-        NotificationCompat.Builder(context, ForegroundServiceChannelId).setSmallIcon(R.mipmap.ic_launcher).setContentIntent(pendingIntent).build()
+        val pendingIntent: PendingIntent? = runCatching {
+            context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
+                PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)
+            }
+        }.onFailure {
+            android.util.Log.w("NotificationUtil", "resolve launch intent failed", it)
+        }.getOrNull()
+        val title = runCatching {
+            context.applicationInfo.loadLabel(context.packageManager).toString()
+        }.getOrDefault(context.packageName)
+        return NotificationCompat.Builder(context, ForegroundServiceChannelId)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setOngoing(true)
+            .apply { if (pendingIntent != null) setContentIntent(pendingIntent) }
+            .build()
+    }
+
+    /**
+     * 最小前台通知：只含 smallIcon 与标题，不依赖 PendingIntent / launch intent。
+     * 作为 [getForegroundNotification] 失败时的降级重试，用于排除通知构建本身的问题。
+     */
+    fun getMinimalForegroundNotification(context: Context): android.app.Notification {
+        createChannelIfNecessary(context)
+        return NotificationCompat.Builder(context, ForegroundServiceChannelId)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(context.packageName)
+            .setOngoing(true)
+            .build()
     }
 
     fun getProgressNotificationBuilder(context: Context) =

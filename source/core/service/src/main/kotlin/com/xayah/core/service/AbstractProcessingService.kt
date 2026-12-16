@@ -56,8 +56,15 @@ internal abstract class AbstractProcessingService : Service() {
      */
     private var mWifiLock: WifiManager.WifiLock? = null
 
+    /** 是否已成功进入前台，避免 onBind / onStartCommand 重复构建通知。 */
+    @Volatile
+    private var mForegroundStarted = false
+
     override fun onCreate() {
         super.onCreate()
+        // 前台服务提升必须尽早：放 onCreate 第一行，留出系统宽限窗口，避免被 Hilt 注入或
+        // 心跳线程启动等前置工作挤占时间导致 startForeground() 超时。
+        startForegroundCompat()
         // 心跳只在任务活跃期写盘：这个 Service 的存活区间就是「有长任务在跑」，
         // 空闲期（app 被缓存、只翻页面）守护进程只轮询租约，不再每 3s 写一次 flash。
         RootDeathHeartbeat.beginActive(this)
@@ -151,14 +158,44 @@ internal abstract class AbstractProcessingService : Service() {
     }
 
     private fun startForegroundCompat() {
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(1, NotificationUtil.getForegroundNotification(applicationContext), FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-            } else {
-                startForeground(1, NotificationUtil.getForegroundNotification(applicationContext))
+        if (mForegroundStarted) return
+
+        // 1) 正常前台通知
+        val notification = runCatching { NotificationUtil.getForegroundNotification(applicationContext) }
+            .onFailure {
+                android.util.Log.e(mTAG, "build foreground notification failed", it)
+                LogUtil.log { mTAG to "build foreground notification failed: ${android.util.Log.getStackTraceString(it)}" }
             }
+            .getOrNull()
+        if (notification != null && tryStartForeground(notification)) return
+
+        // 2) 降级：最小通知（不依赖 PendingIntent / launch intent），排除通知构建问题
+        val minimal = runCatching { NotificationUtil.getMinimalForegroundNotification(applicationContext) }
+            .onFailure {
+                android.util.Log.e(mTAG, "build minimal foreground notification failed", it)
+            }
+            .getOrNull()
+        if (minimal != null && tryStartForeground(minimal)) return
+
+        // 3) 仍失败：记录完整堆栈并退出服务，避免在 FGS 宽限期内裸跑后被系统按 ANR 杀掉整个进程
+        android.util.Log.e(mTAG, "startForeground failed after retries, stopSelf")
+        LogUtil.log { mTAG to "startForeground failed after retries, stopSelf" }
+        stopSelf()
+    }
+
+    private fun tryStartForeground(notification: android.app.Notification): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(1, notification, FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            } else {
+                startForeground(1, notification)
+            }
+            mForegroundStarted = true
+            true
         } catch (e: Exception) {
-            LogUtil.log { mTAG to "startForeground failed: ${e.message}" }
+            android.util.Log.e(mTAG, "startForeground failed", e)
+            LogUtil.log { mTAG to "startForeground failed: ${android.util.Log.getStackTraceString(e)}" }
+            false
         }
     }
 

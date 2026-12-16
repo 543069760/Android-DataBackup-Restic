@@ -24,6 +24,10 @@ class ProcessingServiceProxyLocalImpl @Inject constructor() : AbstractProcessing
         if (mediaName.isNotEmpty()) {
             intent.putExtra("TARGET_MEDIA_NAME", mediaName)
         }
-        context.startService(intent)
+        try {
+            context.startService(intent)
+        } catch (e: Exception) {
+            android.util.Log.w("ProcessingServiceProxyLocalImpl", "startMediaRestore service failed", e)
+        }
     }
 }

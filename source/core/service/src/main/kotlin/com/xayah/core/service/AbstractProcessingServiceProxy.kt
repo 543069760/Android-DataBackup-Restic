@@ -65,7 +65,7 @@ abstract class AbstractProcessingServiceProxy {
                     context.startService(intent)
                 }
             } catch (e: Exception) {
-                android.util.Log.w("AbstractProcessingServiceProxy", "startForegroundService failed: ${e.message}")
+                android.util.Log.w("AbstractProcessingServiceProxy", "startForegroundService failed", e)
             }
             context.bindService(intent, mConnection!!, Context.BIND_AUTO_CREATE)
         } else {

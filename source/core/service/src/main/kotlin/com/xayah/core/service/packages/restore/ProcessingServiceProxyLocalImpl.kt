@@ -20,10 +20,14 @@ class ProcessingServiceProxyLocalImpl @Inject constructor() : AbstractProcessing
         if (packageName.isNotEmpty()) {
             intent.putExtra("TARGET_PACKAGE_NAME", packageName)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.startForegroundService(intent)
-        } else {
-            context.startService(intent)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("ProcessingServiceProxyLocalImpl", "startRestore service failed", e)
         }
     }
     // 修复 startMediaRestore 方法（移除默认参数）
