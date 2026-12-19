@@ -22,6 +22,7 @@ import com.xayah.core.datastore.readResticOtgRepoConfigId
 import com.xayah.core.datastore.readResticOtgRepoPath
 import com.xayah.core.datastore.saveResticOtgRepoPath
 import com.xayah.core.datastore.readResticOtgPassword
+import com.xayah.core.datastore.resticOtgPasswordCandidates
 import com.xayah.core.datastore.saveResticOtgRepoConfigId
 import com.xayah.core.datastore.saveResticOtgPassword
 import com.xayah.core.model.database.DirectoryEntity
@@ -219,13 +220,22 @@ class IndexViewModel @Inject constructor(
 
             discovered.size == 1 -> {
                 val repo = discovered.first()
-                val defaultPassword = context.readResticOtgPassword() ?: "databackup_default"
-                val valid = resticRepo.validateRepository(repo.path, defaultPassword)
-                if (valid) {
-                    // 默认密码可解：零交互静默登记
+                // 已登记过的密码优先；未登记/不匹配时再依次尝试历史默认密码与真正的空密码
+                // （新版本允许无密码仓库，空串是合法密码）。
+                val candidates = resticOtgPasswordCandidates(context.readResticOtgPassword())
+                var matchedPassword: String? = null
+                for (candidate in candidates) {
+                    if (resticRepo.validateRepository(repo.path, candidate)) {
+                        matchedPassword = candidate
+                        break
+                    }
+                }
+                val matched = matchedPassword
+                if (matched != null) {
+                    // 零交互静默登记，保存实际生效的密码（空串表示无密码仓库）
                     context.saveResticOtgRepoPath(repo.path)
                     context.saveResticOtgRepoConfigId(repo.configId)
-                    context.saveResticOtgPassword(defaultPassword)
+                    context.saveResticOtgPassword(matched)
                     _otgDiscoveryState.value = buildRegisteredState(repo.path)
                 } else {
                     // 默认密码不可解（用了自定义密码）：引导去设置页输入密码

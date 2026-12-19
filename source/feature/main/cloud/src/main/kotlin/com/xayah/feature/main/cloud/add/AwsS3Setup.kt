@@ -11,7 +11,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -40,12 +39,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import com.xayah.core.model.database.AwsS3Extra
@@ -173,6 +167,7 @@ fun PageAwsS3Setup() {
                             protocol = if (protocolIndex == 0) AwsS3Protocol.HTTPS else AwsS3Protocol.HTTP,
                             enableVirtualHostStyle = (addressingIndex == 1),
                             resticPassword = s3Password,
+                            resticInitialized = s3InitState is AwsS3ResticViewModel.S3InitializationState.Success,
                         )
                         viewModel.emitIntent(IndexUiIntent.TestConnection)
                     }
@@ -193,6 +188,7 @@ fun PageAwsS3Setup() {
                         protocol = if (protocolIndex == 0) AwsS3Protocol.HTTPS else AwsS3Protocol.HTTP,
                         enableVirtualHostStyle = (addressingIndex == 1),
                         resticPassword = s3Password,
+                        resticInitialized = s3InitState is AwsS3ResticViewModel.S3InitializationState.Success,
                     )
                 },
                 check = {
@@ -372,6 +368,7 @@ fun PageAwsS3Setup() {
                             protocol = if (protocolIndex == 0) AwsS3Protocol.HTTPS else AwsS3Protocol.HTTP,
                             enableVirtualHostStyle = (addressingIndex == 1),
                             resticPassword = s3Password,
+                            resticInitialized = s3InitState is AwsS3ResticViewModel.S3InitializationState.Success,
                         )
                         viewModel.emitIntent(IndexUiIntent.SetRemotePath(context = context))
                         remote = viewModel.uiState.value.cloudEntity?.remote ?: remote
@@ -401,83 +398,36 @@ fun PageAwsS3Setup() {
                     }
 
                 // ===== restic 初始化区 =====
-                Title(
-                    enabled = uiState.isProcessing.not(),
-                    title = stringResource(id = R.string.s3_restic_initialization)
-                ) {
-                    SetupTextField(
-                        modifier = Modifier.fillMaxWidth().paddingHorizontal(SizeTokens.Level24),
-                        enabled = uiState.isProcessing.not(),
-                        value = s3Password,
-                        visualTransformation = if (s3PasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        leadingIcon = ImageVector.vectorResource(id = R.drawable.ic_rounded_key),
-                        trailingIcon = if (s3PasswordVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                        onTrailingIconClick = { s3PasswordVisible = s3PasswordVisible.not() },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        onValueChange = {
-                            s3Password = it
-                            awsS3ViewModel.saveAwsS3Password(it)
-                        },
-                        label = stringResource(id = R.string.s3_restic_password)
-                    )
-
-                    val initStatus = when (val state = s3InitState) {
-                        is AwsS3ResticViewModel.S3InitializationState.Idle ->
-                            stringResource(id = R.string.s3_restic_not_initialized)
-                        is AwsS3ResticViewModel.S3InitializationState.Initializing ->
-                            stringResource(id = R.string.s3_restic_initializing)
-                        is AwsS3ResticViewModel.S3InitializationState.Success ->
-                            stringResource(id = R.string.s3_restic_initialized_at, state.repoPath)
-                        is AwsS3ResticViewModel.S3InitializationState.Error ->
-                            stringResource(id = R.string.s3_restic_init_failed, state.message)
+                CloudResticInitSection(
+                    password = s3Password,
+                    onPasswordChange = { s3Password = it; awsS3ViewModel.saveAwsS3Password(it) },
+                    passwordVisible = s3PasswordVisible,
+                    onPasswordVisibleChange = { s3PasswordVisible = s3PasswordVisible.not() },
+                    isProcessing = uiState.isProcessing,
+                    remote = remote,
+                    isIdle = s3InitState is AwsS3ResticViewModel.S3InitializationState.Idle,
+                    isInitializing = s3InitState is AwsS3ResticViewModel.S3InitializationState.Initializing,
+                    initStatus = when (val state = s3InitState) {
+                        is AwsS3ResticViewModel.S3InitializationState.Idle -> stringResource(id = R.string.s3_restic_not_initialized)
+                        is AwsS3ResticViewModel.S3InitializationState.Initializing -> stringResource(id = R.string.s3_restic_initializing)
+                        is AwsS3ResticViewModel.S3InitializationState.Success -> stringResource(id = R.string.s3_restic_initialized_at, state.repoPath)
+                        is AwsS3ResticViewModel.S3InitializationState.Error -> stringResource(id = R.string.s3_restic_init_failed, state.message)
+                    },
+                    onInitialize = {
+                        scope.launch {
+                            val entity = viewModel.updateAwsS3Entity(
+                                name = name, remote = remote, type = "AWSS3",
+                                accessKeyId = accessKeyId, secretAccessKey = secretAccessKey,
+                                bucket = bucket, region = region, endpoint = endpoint,
+                                protocol = if (protocolIndex == 0) AwsS3Protocol.HTTPS else AwsS3Protocol.HTTP,
+                                enableVirtualHostStyle = (addressingIndex == 1),
+                                resticPassword = s3Password,
+                                resticInitialized = s3InitState is AwsS3ResticViewModel.S3InitializationState.Success,
+                            )
+                            awsS3ViewModel.initializeAwsS3Repository(entity, remote, s3Password)
+                        }
                     }
-
-                    Clickable(
-                        enabled = uiState.isProcessing.not() && remote.isNotEmpty(),
-                        title = stringResource(id = R.string.s3_restic_init_status),
-                        value = initStatus,
-                        onClick = {
-                            if (s3InitState is AwsS3ResticViewModel.S3InitializationState.Idle && s3Password.isNotEmpty()) {
-                                scope.launch {
-                                    val entity = viewModel.updateAwsS3Entity(
-                                        name = name, remote = remote, type = "AWSS3",
-                                        accessKeyId = accessKeyId, secretAccessKey = secretAccessKey,
-                                        bucket = bucket, region = region, endpoint = endpoint,
-                                        protocol = if (protocolIndex == 0) AwsS3Protocol.HTTPS else AwsS3Protocol.HTTP,
-                                        enableVirtualHostStyle = (addressingIndex == 1),
-                                        resticPassword = s3Password,
-                                    )
-                                    awsS3ViewModel.initializeAwsS3Repository(entity, remote, s3Password)
-                                }
-                            }
-                        }
-                    )
-
-                    Button(
-                        modifier = Modifier.fillMaxWidth().paddingHorizontal(SizeTokens.Level24),
-                        enabled = uiState.isProcessing.not() && remote.isNotEmpty() && s3Password.isNotEmpty() &&
-                                s3InitState !is AwsS3ResticViewModel.S3InitializationState.Initializing,
-                        onClick = {
-                            scope.launch {
-                                val entity = viewModel.updateAwsS3Entity(
-                                    name = name, remote = remote, type = "AWSS3",
-                                    accessKeyId = accessKeyId, secretAccessKey = secretAccessKey,
-                                    bucket = bucket, region = region, endpoint = endpoint,
-                                    protocol = if (protocolIndex == 0) AwsS3Protocol.HTTPS else AwsS3Protocol.HTTP,
-                                    enableVirtualHostStyle = (addressingIndex == 1),
-                                    resticPassword = s3Password,
-                                )
-                                awsS3ViewModel.initializeAwsS3Repository(entity, remote, s3Password)
-                            }
-                        }
-                    ) {
-                        if (s3InitState is AwsS3ResticViewModel.S3InitializationState.Initializing) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            Spacer(modifier = Modifier.width(8.dp))
-                        }
-                        Text(text = stringResource(id = R.string.s3_restic_initialize))
-                    }
-                }
+                )
             }
         }
     }

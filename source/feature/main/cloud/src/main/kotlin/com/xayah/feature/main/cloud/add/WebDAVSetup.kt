@@ -5,19 +5,14 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -41,7 +36,6 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.padding
@@ -184,6 +178,7 @@ fun PageWebDAVSetup() {
                             username = username, password = password, insecure = false,
                             protocol = if (protocolIndex == 0) WebDAVProtocol.HTTPS else WebDAVProtocol.HTTP,
                             resticPassword = webdavPassword,
+                            resticInitialized = webdavInitState is WebdavResticViewModel.WebdavInitializationState.Success,
                         )
                         viewModel.emitIntent(IndexUiIntent.TestConnection)
                     }
@@ -203,6 +198,7 @@ fun PageWebDAVSetup() {
                         username = username, password = password, insecure = false,
                         protocol = if (protocolIndex == 0) WebDAVProtocol.HTTPS else WebDAVProtocol.HTTP,
                         resticPassword = webdavPassword,
+                        resticInitialized = webdavInitState is WebdavResticViewModel.WebdavInitializationState.Success,
                     )
                 },
                 check = {
@@ -353,6 +349,7 @@ fun PageWebDAVSetup() {
                             username = username, password = password, insecure = false,
                             protocol = if (protocolIndex == 0) WebDAVProtocol.HTTPS else WebDAVProtocol.HTTP,
                             resticPassword = webdavPassword,
+                            resticInitialized = webdavInitState is WebdavResticViewModel.WebdavInitializationState.Success,
                         )
                         viewModel.emitIntent(IndexUiIntent.SetRemotePath(context = context))
                         remote = viewModel.uiState.value.cloudEntity?.remote ?: remote
@@ -385,115 +382,41 @@ fun PageWebDAVSetup() {
             }
 
             // ===== 第 11 项：restic 初始化子块（对照 FTPSetup） =====
-            Title(
-                enabled = uiState.isProcessing.not(),
-                title = stringResource(id = R.string.s3_restic_initialization)
-            ) {
-                // WebDAV Restic 密码设置
-                SetupTextField(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .paddingHorizontal(SizeTokens.Level24),
-                    enabled = uiState.isProcessing.not(),
-                    value = webdavPassword,
-                    visualTransformation = if (webdavPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    leadingIcon = ImageVector.vectorResource(id = R.drawable.ic_rounded_key),
-                    trailingIcon = if (webdavPasswordVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                    onTrailingIconClick = {
-                        webdavPasswordVisible = webdavPasswordVisible.not()
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    onValueChange = {
-                        webdavPassword = it
-                        webdavViewModel.saveWebdavPassword(it)
-                    },
-                    label = stringResource(id = R.string.s3_restic_password)
-                )
-
-                // 初始化状态显示
-                val initStatus = when (val state = webdavInitState) {
-                    is WebdavResticViewModel.WebdavInitializationState.Idle ->
-                        stringResource(id = R.string.s3_restic_not_initialized)
-                    is WebdavResticViewModel.WebdavInitializationState.Initializing ->
-                        stringResource(id = R.string.s3_restic_initializing)
-                    is WebdavResticViewModel.WebdavInitializationState.Success ->
-                        stringResource(id = R.string.s3_restic_initialized_at, state.repoPath)
-                    is WebdavResticViewModel.WebdavInitializationState.Error ->
-                        stringResource(id = R.string.s3_restic_init_failed, state.message)
-                }
-
-                val statusColor = when (webdavInitState) {
-                    is WebdavResticViewModel.WebdavInitializationState.Success -> MaterialTheme.colorScheme.primary
-                    is WebdavResticViewModel.WebdavInitializationState.Error -> MaterialTheme.colorScheme.error
-                    else -> MaterialTheme.colorScheme.onSurface
-                }
-
-                Clickable(
-                    enabled = uiState.isProcessing.not() && remote.isNotEmpty(),
-                    title = stringResource(id = R.string.s3_restic_init_status),
-                    value = initStatus,
-                    onClick = {
-                        if (webdavInitState is WebdavResticViewModel.WebdavInitializationState.Idle && webdavPassword.isNotEmpty()) {
-                            scope.launch {
-                                val fullUrl = viewModel.buildWebdavEndpoint(
-                                    url = url,
-                                    port = port,
-                                    protocol = if (protocolIndex == 0) WebDAVProtocol.HTTPS else WebDAVProtocol.HTTP,
-                                )
-                                webdavViewModel.initializeWebdavRepository(
-                                    name = name,
-                                    host = fullUrl,
-                                    username = username,
-                                    pass = password,
-                                    insecure = insecure,
-                                    protocol = if (protocolIndex == 0) WebDAVProtocol.HTTPS else WebDAVProtocol.HTTP,
-                                    remotePath = remote,
-                                    password = webdavPassword
-                                )
-                            }
-                        }
-                    }
-                )
-
-                // 初始化按钮
-                Button(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .paddingHorizontal(SizeTokens.Level24),
-                    enabled = uiState.isProcessing.not() &&
-                            remote.isNotEmpty() &&
-                            webdavPassword.isNotEmpty() &&
-                            webdavInitState !is WebdavResticViewModel.WebdavInitializationState.Initializing,
-                    onClick = {
-                        scope.launch {
-                            val fullUrl = viewModel.buildWebdavEndpoint(
-                                url = url,
-                                port = port,
-                                protocol = if (protocolIndex == 0) WebDAVProtocol.HTTPS else WebDAVProtocol.HTTP,
-                            )
-                            webdavViewModel.initializeWebdavRepository(
-                                name = name,
-                                host = fullUrl,
-                                username = username,
-                                pass = password,
-                                insecure = insecure,
-                                protocol = if (protocolIndex == 0) WebDAVProtocol.HTTPS else WebDAVProtocol.HTTP,
-                                remotePath = remote,
-                                password = webdavPassword
-                            )
-                        }
-                    }
-                ) {
-                    if (webdavInitState is WebdavResticViewModel.WebdavInitializationState.Initializing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp
+            CloudResticInitSection(
+                password = webdavPassword,
+                onPasswordChange = { webdavPassword = it; webdavViewModel.saveWebdavPassword(it) },
+                passwordVisible = webdavPasswordVisible,
+                onPasswordVisibleChange = { webdavPasswordVisible = webdavPasswordVisible.not() },
+                isProcessing = uiState.isProcessing,
+                remote = remote,
+                isIdle = webdavInitState is WebdavResticViewModel.WebdavInitializationState.Idle,
+                isInitializing = webdavInitState is WebdavResticViewModel.WebdavInitializationState.Initializing,
+                initStatus = when (val state = webdavInitState) {
+                    is WebdavResticViewModel.WebdavInitializationState.Idle -> stringResource(id = R.string.s3_restic_not_initialized)
+                    is WebdavResticViewModel.WebdavInitializationState.Initializing -> stringResource(id = R.string.s3_restic_initializing)
+                    is WebdavResticViewModel.WebdavInitializationState.Success -> stringResource(id = R.string.s3_restic_initialized_at, state.repoPath)
+                    is WebdavResticViewModel.WebdavInitializationState.Error -> stringResource(id = R.string.s3_restic_init_failed, state.message)
+                },
+                onInitialize = {
+                    scope.launch {
+                        val fullUrl = viewModel.buildWebdavEndpoint(
+                            url = url,
+                            port = port,
+                            protocol = if (protocolIndex == 0) WebDAVProtocol.HTTPS else WebDAVProtocol.HTTP,
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        webdavViewModel.initializeWebdavRepository(
+                            name = name,
+                            host = fullUrl,
+                            username = username,
+                            pass = password,
+                            insecure = insecure,
+                            protocol = if (protocolIndex == 0) WebDAVProtocol.HTTPS else WebDAVProtocol.HTTP,
+                            remotePath = remote,
+                            password = webdavPassword
+                        )
                     }
-                    Text(text = stringResource(id = R.string.s3_restic_initialize))
                 }
-            }
+            )
             // ===== 第 11 项结束 =====
         }
     }

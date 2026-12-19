@@ -4,21 +4,17 @@ import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -43,7 +39,6 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xayah.core.model.database.AliyunOssExtra
@@ -155,6 +150,7 @@ fun PageAliyunOssSetup() {
                             endpoint = endpoint,
                             protocol = if (protocolIndex == 0) AliyunOssProtocol.HTTPS else AliyunOssProtocol.HTTP,
                             resticPassword = ossPassword,
+                            resticInitialized = ossInitState is AliyunOssResticViewModel.OssInitializationState.Success,
                         )
                         viewModel.emitIntent(IndexUiIntent.TestConnection)
                     }
@@ -174,6 +170,7 @@ fun PageAliyunOssSetup() {
                         bucket = bucket, endpoint = endpoint,
                         protocol = if (protocolIndex == 0) AliyunOssProtocol.HTTPS else AliyunOssProtocol.HTTP,
                         resticPassword = ossPassword,
+                        resticInitialized = ossInitState is AliyunOssResticViewModel.OssInitializationState.Success,
                     )
                 },
                 check = {
@@ -330,6 +327,7 @@ fun PageAliyunOssSetup() {
                             bucket = bucket, endpoint = endpoint,
                             protocol = if (protocolIndex == 0) AliyunOssProtocol.HTTPS else AliyunOssProtocol.HTTP,
                             resticPassword = ossPassword,
+                            resticInitialized = ossInitState is AliyunOssResticViewModel.OssInitializationState.Success,
                         )
                         viewModel.emitIntent(IndexUiIntent.SetRemotePath(context = context))
                         remote = viewModel.uiState.value.cloudEntity?.remote ?: remote
@@ -359,81 +357,35 @@ fun PageAliyunOssSetup() {
                     }
 
                 // ===== restic 初始化区 =====
-                Title(
-                    enabled = uiState.isProcessing.not(),
-                    title = stringResource(id = R.string.s3_restic_initialization)
-                ) {
-                    SetupTextField(
-                        modifier = Modifier.fillMaxWidth().paddingHorizontal(SizeTokens.Level24),
-                        enabled = uiState.isProcessing.not(),
-                        value = ossPassword,
-                        visualTransformation = if (ossPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        leadingIcon = ImageVector.vectorResource(id = R.drawable.ic_rounded_key),
-                        trailingIcon = if (ossPasswordVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                        onTrailingIconClick = { ossPasswordVisible = ossPasswordVisible.not() },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        onValueChange = {
-                            ossPassword = it
-                            aliyunOssViewModel.saveAliyunOssPassword(it)
-                        },
-                        label = stringResource(id = R.string.s3_restic_password)
-                    )
-
-                    val initStatus = when (val state = ossInitState) {
-                        is AliyunOssResticViewModel.OssInitializationState.Idle ->
-                            stringResource(id = R.string.s3_restic_not_initialized)
-                        is AliyunOssResticViewModel.OssInitializationState.Initializing ->
-                            stringResource(id = R.string.s3_restic_initializing)
-                        is AliyunOssResticViewModel.OssInitializationState.Success ->
-                            stringResource(id = R.string.s3_restic_initialized_at, state.repoPath)
-                        is AliyunOssResticViewModel.OssInitializationState.Error ->
-                            stringResource(id = R.string.s3_restic_init_failed, state.message)
+                CloudResticInitSection(
+                    password = ossPassword,
+                    onPasswordChange = { ossPassword = it; aliyunOssViewModel.saveAliyunOssPassword(it) },
+                    passwordVisible = ossPasswordVisible,
+                    onPasswordVisibleChange = { ossPasswordVisible = ossPasswordVisible.not() },
+                    isProcessing = uiState.isProcessing,
+                    remote = remote,
+                    isIdle = ossInitState is AliyunOssResticViewModel.OssInitializationState.Idle,
+                    isInitializing = ossInitState is AliyunOssResticViewModel.OssInitializationState.Initializing,
+                    initStatus = when (val state = ossInitState) {
+                        is AliyunOssResticViewModel.OssInitializationState.Idle -> stringResource(id = R.string.s3_restic_not_initialized)
+                        is AliyunOssResticViewModel.OssInitializationState.Initializing -> stringResource(id = R.string.s3_restic_initializing)
+                        is AliyunOssResticViewModel.OssInitializationState.Success -> stringResource(id = R.string.s3_restic_initialized_at, state.repoPath)
+                        is AliyunOssResticViewModel.OssInitializationState.Error -> stringResource(id = R.string.s3_restic_init_failed, state.message)
+                    },
+                    onInitialize = {
+                        scope.launch {
+                            val entity = viewModel.updateAliyunOssEntity(
+                                name = name, remote = remote, type = "ALIYUNOSS",
+                                accessKeyId = accessKeyId, accessKeySecret = accessKeySecret,
+                                bucket = bucket, endpoint = endpoint,
+                                protocol = if (protocolIndex == 0) AliyunOssProtocol.HTTPS else AliyunOssProtocol.HTTP,
+                                resticPassword = ossPassword,
+                                resticInitialized = ossInitState is AliyunOssResticViewModel.OssInitializationState.Success,
+                            )
+                            aliyunOssViewModel.initializeAliyunOssRepository(entity, remote, ossPassword)
+                        }
                     }
-
-                    Clickable(
-                        enabled = uiState.isProcessing.not() && remote.isNotEmpty(),
-                        title = stringResource(id = R.string.s3_restic_init_status),
-                        value = initStatus,
-                        onClick = {
-                            if (ossInitState is AliyunOssResticViewModel.OssInitializationState.Idle && ossPassword.isNotEmpty()) {
-                                scope.launch {
-                                    val entity = viewModel.updateAliyunOssEntity(
-                                        name = name, remote = remote, type = "ALIYUNOSS",
-                                        accessKeyId = accessKeyId, accessKeySecret = accessKeySecret,
-                                        bucket = bucket, endpoint = endpoint,
-                                        protocol = if (protocolIndex == 0) AliyunOssProtocol.HTTPS else AliyunOssProtocol.HTTP,
-                                        resticPassword = ossPassword,
-                                    )
-                                    aliyunOssViewModel.initializeAliyunOssRepository(entity, remote, ossPassword)
-                                }
-                            }
-                        }
-                    )
-
-                    Button(
-                        modifier = Modifier.fillMaxWidth().paddingHorizontal(SizeTokens.Level24),
-                        enabled = uiState.isProcessing.not() && remote.isNotEmpty() && ossPassword.isNotEmpty() &&
-                                ossInitState !is AliyunOssResticViewModel.OssInitializationState.Initializing,
-                        onClick = {
-                            scope.launch {
-                                val entity = viewModel.updateAliyunOssEntity(
-                                    name = name, remote = remote, type = "ALIYUNOSS",
-                                    accessKeyId = accessKeyId, accessKeySecret = accessKeySecret,
-                                    bucket = bucket, endpoint = endpoint,
-                                    protocol = if (protocolIndex == 0) AliyunOssProtocol.HTTPS else AliyunOssProtocol.HTTP,
-                                    resticPassword = ossPassword,
-                                )
-                                aliyunOssViewModel.initializeAliyunOssRepository(entity, remote, ossPassword)
-                            }
-                        }
-                    ) {
-                        if (ossInitState is AliyunOssResticViewModel.OssInitializationState.Initializing) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            Spacer(modifier = Modifier.width(8.dp))
-                        }
-                        Text(text = stringResource(id = R.string.s3_restic_initialize))
-                    }
-                }
+                )
             }
         }
     }

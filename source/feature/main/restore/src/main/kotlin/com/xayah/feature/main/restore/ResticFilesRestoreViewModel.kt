@@ -128,7 +128,8 @@ class ResticFilesRestoreViewModel @Inject constructor(
             val repoPath = context.readResticRepoPath()
             val password = context.readResticPassword()
             Log.d(TAG, "resolveRestoreRepo: activeIsOtg=false repoPath=$repoPath checkOk=n/a")
-            if (repoPath.isNullOrEmpty() || password.isNullOrEmpty()) {
+            // 空串是合法的无密码仓库密码；只有 null 才表示本地仓库未配置。
+            if (repoPath.isNullOrEmpty() || password == null) {
                 _uiState.value = ResticFilesRestoreUiState.Error(context.getString(R.string.restore_error_restic_not_configured))
                 return null
             }

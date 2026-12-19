@@ -94,7 +94,7 @@ suspend fun Context.saveS3ResticPassword(password: String) {
 
 suspend fun Context.readS3ResticPassword(): String? {
     return dataStore.data.map { preferences ->
-        preferences[KeyS3ResticPassword]
+        preferences[KeyS3ResticPassword]?.takeIf { it.isNotEmpty() }
     }.first()
 }
 
@@ -131,7 +131,7 @@ suspend fun Context.saveAwsS3ResticPassword(password: String) {
 
 suspend fun Context.readAwsS3ResticPassword(): String? {
     return dataStore.data.map { preferences ->
-        preferences[KeyAwsS3ResticPassword]
+        preferences[KeyAwsS3ResticPassword]?.takeIf { it.isNotEmpty() }
     }.first()
 }
 
@@ -168,7 +168,8 @@ suspend fun Context.saveAliyunOssResticPassword(password: String) {
 
 suspend fun Context.readAliyunOssResticPassword(): String? {
     return dataStore.data.map { preferences ->
-        preferences[KeyAliyunOssResticPassword]
+        // 旧版列可能残留空串（例如曾用空密码初始化新账户），空串不能短路后续的旧本地密码回退。
+        preferences[KeyAliyunOssResticPassword]?.takeIf { it.isNotEmpty() }
     }.first()
 }
 
@@ -205,7 +206,7 @@ suspend fun Context.saveHuaweiObsResticPassword(password: String) {
 
 suspend fun Context.readHuaweiObsResticPassword(): String? {
     return dataStore.data.map { preferences ->
-        preferences[KeyHuaweiObsResticPassword]
+        preferences[KeyHuaweiObsResticPassword]?.takeIf { it.isNotEmpty() }
     }.first()
 }
 
@@ -242,7 +243,7 @@ suspend fun Context.saveFtpResticPassword(password: String) {
 
 suspend fun Context.readFtpResticPassword(): String? {
     return dataStore.data.map { preferences ->
-        preferences[KeyFtpResticPassword]
+        preferences[KeyFtpResticPassword]?.takeIf { it.isNotEmpty() }
     }.first()
 }
 
@@ -279,7 +280,7 @@ suspend fun Context.saveWebdavResticPassword(password: String) {
 
 suspend fun Context.readWebdavResticPassword(): String? {
     return dataStore.data.map { preferences ->
-        preferences[KeyWebdavResticPassword]
+        preferences[KeyWebdavResticPassword]?.takeIf { it.isNotEmpty() }
     }.first()
 }
 

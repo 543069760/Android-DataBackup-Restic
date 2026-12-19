@@ -69,7 +69,8 @@ class AwsS3ResticViewModel @Inject constructor(
 
         val extra = cloudEntity.getExtraEntity<AwsS3Extra>() ?: return
         val savedPassword = extra.resticPassword
-        if (savedPassword.isNotEmpty()) {
+        // 新账户看显式标志（允许空密码已初始化）；旧账户没有该标志时仍按密码非空兼容。
+        if (extra.resticInitialized || savedPassword.isNotEmpty()) {
             _s3PasswordState.value = savedPassword
             _s3InitializationState.value = S3InitializationState.Success(cloudEntity.remote)
             Log.d(TAG, "已从账户恢复 AWS S3 Restic 初始化状态: ${cloudEntity.remote}")

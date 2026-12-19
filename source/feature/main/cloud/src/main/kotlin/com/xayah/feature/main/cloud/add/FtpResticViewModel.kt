@@ -74,7 +74,7 @@ class FtpResticViewModel @Inject constructor(
 
         val ftpExtra = cloudEntity.getExtraEntity<FTPExtra>() ?: return
         val savedPassword = ftpExtra.resticPassword
-        if (savedPassword.isNotEmpty()) {
+        if (ftpExtra.resticInitialized || savedPassword.isNotEmpty()) {
             _ftpPasswordState.value = savedPassword
             _ftpInitializationState.value = FtpInitializationState.Success(cloudEntity.remote)
             Log.d(TAG, "已从账户恢复 FTP Restic 初始化状态: ${cloudEntity.remote}")

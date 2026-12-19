@@ -8,11 +8,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import com.xayah.core.datastore.ConstantUtil
 import com.xayah.core.datastore.readBackupSavePathSaved
 import com.xayah.core.datastore.readResticRepoPath
+import com.xayah.core.datastore.clearActiveResticRepository
 import com.xayah.core.datastore.saveAppVersionName
 import com.xayah.core.datastore.saveBackupSavePath
-import com.xayah.core.datastore.saveResticPassword
-import com.xayah.core.datastore.saveResticRepoConfigId
-import com.xayah.core.datastore.saveResticRepoPath
+import com.xayah.core.datastore.saveActiveResticRepository
 import com.xayah.core.restic.ResticRepository
 import com.xayah.core.rootservice.service.RemoteRootService
 import com.xayah.core.ui.viewmodel.BaseViewModel
@@ -34,6 +33,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
@@ -65,7 +65,13 @@ class IndexViewModel @Inject constructor(
         data object Idle : InitializationState()
         data object Preparing : InitializationState()
         data object Initializing : InitializationState()
-        data class ReadyToUse(val repoPath: String) : InitializationState()
+        data class ReadyToUse(
+            val repoPath: String,
+            /** true 表示本次是只读校验后打开/复用已有仓库，而不是新建仓库。 */
+            val adoptedExisting: Boolean = false,
+            /** 每次成功结果唯一：UI 只消费一次对应的结果提示，旋转或进程重建后既不会重复也不会认错陈旧路径。 */
+            val completionId: String = UUID.randomUUID().toString(),
+        ) : InitializationState()
         data class Error(val message: String) : InitializationState()
 
         /**
@@ -106,12 +112,25 @@ class IndexViewModel @Inject constructor(
         }
     }
 
+    /** 新建/删除等非打开仓库操作：与打开请求共用门控锁，原子地抢占执行权并撤销过期挂起请求。 */
+    private fun beginExclusiveOperation(): Boolean = synchronized(openExistingGate) {
+        val reserved = openExistingGate.reserveExclusive { beginInitialization() }
+        if (reserved) _pendingPasswordlessOpen.value = null
+        reserved
+    }
+
     /** 统一取友好文案：native 异常原文可能带类名前缀，取不到资源时退回 message。 */
     private fun friendlyMessageOf(e: Throwable): String =
         runCatching { e.toFriendlyMessage(context) }.getOrElse { e.message ?: e.javaClass.simpleName }
 
     private val _initializationState = MutableStateFlow<InitializationState>(InitializationState.Idle)
     val initializationState = _initializationState.asStateFlow()
+
+    private val openExistingGate = PasswordlessOpenGate()
+    private val _pendingPasswordlessOpen = MutableStateFlow<PasswordlessOpenGate.Pending?>(null)
+
+    /** 等待用户确认无密码打开的挂起请求（含一次性 attemptId）；非空时 UI 必须展示 10 秒倒计时确认框。 */
+    internal val pendingPasswordlessOpen = _pendingPasswordlessOpen.asStateFlow()
 
     override suspend fun onEvent(state: IndexUiState, intent: IndexUiIntent) {
         when (intent) {
@@ -152,7 +171,7 @@ class IndexViewModel @Inject constructor(
             return
         }
 
-        if (!beginInitialization()) return
+        if (!beginExclusiveOperation()) return
         _initializationState.value = InitializationState.Preparing
         try {
             withContext(Dispatchers.IO) {
@@ -164,15 +183,15 @@ class IndexViewModel @Inject constructor(
 
                 // b) Restic 仓库：独立目录 /storage/emulated/0/DataBackupRustic/restic_repo
                 val repoPath = File(ConstantUtil.DEFAULT_RUSTIC_REPO_ROOT, RESTIC_REPO_DIR_NAME).absolutePath
-                val pwd = password.ifBlank { DEFAULT_RESTIC_PASSWORD }
+                // 留空即真正的无密码仓库（不再悄悄回退到内置默认密码 databackup_default）。
+                val pwd = password
 
                 _initializationState.value = InitializationState.Initializing
                 createDirWithPermissions(repoPath)
 
                 val initResult = resticRepo.initRepository(repoPath, pwd)
                 if (initResult.isSuccess) {
-                    context.saveResticRepoPath(repoPath)
-                    context.saveResticPassword(pwd)
+                    context.saveActiveResticRepository(repoPath, pwd)
                     _initializationState.value = InitializationState.ReadyToUse(repoPath)
                 } else {
                     val initError = initResult.exceptionOrNull()
@@ -238,9 +257,76 @@ class IndexViewModel @Inject constructor(
      * 绝不会 createDirWithPermissions(repoPath)，也不会执行 initRepository，避免破坏已复制的仓库数据。
      */
     private suspend fun openExistingRepository(repoPath: String, password: String) {
-        // 已可用则不再重复执行；"进行中"交给 inFlight 判定
-        if (_initializationState.value is InitializationState.ReadyToUse) return
-        if (!beginInitialization()) return
+        // 空密码打开已有仓库必须由 UI 先走完 10 秒无密码确认：已有仓库模式、自动探测复用以及
+        // Initialize 在 VM 内的兜底都在这里统一拦截。门控状态与 StateFlow 的更新放在同一把锁内，
+        // 避免并发请求导致 UI 显示已失效的挂起请求。被拦下的请求只挂起，不做任何仓库校验或写入。
+        val decision = synchronized(openExistingGate) {
+            val result = openExistingGate.request(
+                repoPath = repoPath,
+                password = password,
+                canStart = _initializationState.value !is InitializationState.ReadyToUse && !inFlight.get(),
+                reserve = { beginInitialization() },
+            )
+            when (result) {
+                is PasswordlessOpenGate.Decision.AwaitConfirmation -> _pendingPasswordlessOpen.value = result.pending
+                PasswordlessOpenGate.Decision.Proceed -> _pendingPasswordlessOpen.value = null
+                PasswordlessOpenGate.Decision.Ignore -> Unit
+            }
+            result
+        }
+        if (decision !is PasswordlessOpenGate.Decision.Proceed) return
+        // Proceed 分支已在门控锁内由 reserve 抢占 inFlight。
+        try {
+            openExistingRepositoryReserved(repoPath, password)
+        } finally {
+            endInitialization()
+        }
+    }
+
+    /**
+     * 用户在倒计时结束后点击「仍然继续」。
+     *
+     * 与 UI 点击同一主线程同步完成状态转换（不投递到 IO 协程排队），避免与取消乱序：
+     * 取消先发生会立即清掉挂起，此后的确认因 attemptId 已不存在而直接忽略、不会发起任何仓库 I/O；
+     * 确认先发生则在同一把锁内消费请求并用 [beginInitialization] 抢占 inFlight，重复确认/取消均无效。
+     * 若当前已有其他操作占着 inFlight，则保留挂起请求不消费，用户可稍后重试或取消，不会静默丢弃。
+     *
+     * @return 本次确认是否被接受并开始打开已有仓库。
+     */
+    fun confirmPasswordlessOpen(attemptId: String): Boolean {
+        val confirmed = synchronized(openExistingGate) {
+            if (_initializationState.value is InitializationState.ReadyToUse) {
+                // 仓库已可用：该挂起请求已过期，只撤销状态，不再执行任何 I/O。
+                openExistingGate.cancel(attemptId)
+                _pendingPasswordlessOpen.value = openExistingGate.pending
+                null
+            } else {
+                val request = openExistingGate.confirm(attemptId) { beginInitialization() }
+                _pendingPasswordlessOpen.value = openExistingGate.pending
+                request
+            }
+        } ?: return false
+        // beginInitialization() 已在门控锁内成功，inFlight 已为本次打开保留。
+        launchOnIO {
+            try {
+                openExistingRepositoryReserved(confirmed.repoPath, password = "")
+            } finally {
+                endInitialization()
+            }
+        }
+        return true
+    }
+
+    /** 用户取消/返回：同步撤销对应 attemptId 的挂起请求；不触碰仓库，也不会撤销后来挂起的新请求。 */
+    fun cancelPasswordlessOpen(attemptId: String) {
+        synchronized(openExistingGate) {
+            openExistingGate.cancel(attemptId)
+            _pendingPasswordlessOpen.value = openExistingGate.pending
+        }
+    }
+
+    /** 已通过门控并持有 inFlight 的打开已有仓库执行体；绝不 init，也不写仓库。 */
+    private suspend fun openExistingRepositoryReserved(repoPath: String, password: String) {
         _initializationState.value = InitializationState.Preparing
         try {
             withContext(Dispatchers.IO) {
@@ -251,8 +337,6 @@ class IndexViewModel @Inject constructor(
                 }
 
                 // b) Restic 仓库：对用户在目录选择器中选中的仓库目录做只读校验
-                val pwd = password.ifBlank { DEFAULT_RESTIC_PASSWORD }
-
                 _initializationState.value = InitializationState.Initializing
 
                 // 已有仓库只做只读校验（exists → validate → check），绝不 init
@@ -268,16 +352,31 @@ class IndexViewModel @Inject constructor(
                 // 密码校验单独一步：verifyRepository 会把"密码错"和"仓库损坏"都折叠成 false，
                 // 而 UI 只有区分出密码错才该弹「删除并重新初始化 / 取消」，否则就是误导用户删库。
                 // 外层套超时：root 服务未连接或 native 卡住时，宁可报"校验超时"也不能让按钮一直转圈。
-                val validated = withTimeoutOrNull(REPO_AUTH_TIMEOUT_MS) {
-                    resticRepo.validateRepository(resolvedRepoPath, pwd)
+                //
+                // 留空密码时兼容两种仓库：先按历史默认密码 databackup_default 尝试（旧仓库），
+                // 失败再尝试真正的空密码（新无密码仓库）。成功时保存实际生效的那个密码。
+                val candidates = if (password.isEmpty()) {
+                    listOf(DEFAULT_RESTIC_PASSWORD, "")
+                } else {
+                    listOf(password)
                 }
-                if (validated == null) {
-                    Log.e(TAG, "open existing: validate timed out -> $resolvedRepoPath")
-                    _initializationState.value =
-                        InitializationState.Error(context.getString(R.string.setup_repo_auth_timeout))
-                    return@withContext
+                var validatedPassword: String? = null
+                for (candidate in candidates) {
+                    val validated = withTimeoutOrNull(REPO_AUTH_TIMEOUT_MS) {
+                        resticRepo.validateRepository(resolvedRepoPath, candidate)
+                    }
+                    if (validated == null) {
+                        Log.e(TAG, "open existing: validate timed out -> $resolvedRepoPath")
+                        _initializationState.value =
+                            InitializationState.Error(context.getString(R.string.setup_repo_auth_timeout))
+                        return@withContext
+                    }
+                    if (validated) {
+                        validatedPassword = candidate
+                        break
+                    }
                 }
-                if (!validated) {
+                if (validatedPassword == null) {
                     Log.e(TAG, "open existing: validate failed, password likely mismatched -> $resolvedRepoPath")
                     _initializationState.value = InitializationState.PasswordMismatch(resolvedRepoPath)
                     return@withContext
@@ -287,17 +386,18 @@ class IndexViewModel @Inject constructor(
                 // check 会遍历整个仓库的全部 index，几十 GB 的仓库要跑几分钟，用户看到的就是"一直转圈"。
                 // 设置页打开仓库也只做 validate，validate 通过即可证明 key 正确、仓库可用；
                 // 完整性检查属于维护工具，不该卡在引导流程里。
-                context.saveResticRepoPath(resolvedRepoPath)
-                context.saveResticPassword(pwd)
-                _initializationState.value = InitializationState.ReadyToUse(resolvedRepoPath)
+                val matchedPassword = validatedPassword
+                context.saveActiveResticRepository(resolvedRepoPath, matchedPassword)
+                _initializationState.value = InitializationState.ReadyToUse(
+                    repoPath = resolvedRepoPath,
+                    adoptedExisting = true,
+                )
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
             Log.e(TAG, "open existing repo error", e)
             _initializationState.value = InitializationState.Error(friendlyMessageOf(e))
-        } finally {
-            endInitialization()
         }
     }
 
@@ -318,7 +418,7 @@ class IndexViewModel @Inject constructor(
                 InitializationState.Error(context.getString(R.string.setup_repo_delete_failed))
             return
         }
-        if (!beginInitialization()) return
+        if (!beginExclusiveOperation()) return
         _initializationState.value = InitializationState.Preparing
         try {
             withContext(Dispatchers.IO) {
@@ -341,9 +441,7 @@ class IndexViewModel @Inject constructor(
 
                 // 仓库没了，datastore 里指向它的配置也必须一起清掉：
                 // 否则 probeExistingRepository / 其它页面仍会认为它存在，并拿旧密码去打开一个不存在的目录。
-                context.saveResticRepoPath("")
-                context.saveResticPassword("")
-                context.saveResticRepoConfigId("")
+                context.clearActiveResticRepository()
 
                 Log.i(TAG, "delete repo: deleted -> $resolvedRepoPath, waiting for user to re-initialize")
                 // 停在"已删除"，而不是顺手 init：用户需要重新输入密码并显式点初始化

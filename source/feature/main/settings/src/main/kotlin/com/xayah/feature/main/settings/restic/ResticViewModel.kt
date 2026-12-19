@@ -10,6 +10,8 @@ import com.xayah.core.data.repository.ResticRepoLocator
 import com.xayah.core.data.repository.ResticRepoLocator.DiscoveredRepo
 import com.xayah.core.data.repository.ResticRepoLocator.ResolveResult
 import com.xayah.core.datastore.readResticPassword
+import com.xayah.core.datastore.clearActiveResticRepository
+import com.xayah.core.datastore.clearOtgResticRepository
 import com.xayah.core.datastore.readResticRepoConfigId
 import com.xayah.core.datastore.readResticRepoPath
 import com.xayah.core.datastore.saveResticPassword
@@ -21,6 +23,7 @@ import com.xayah.core.datastore.readResticOtgRepoPath
 import com.xayah.core.datastore.saveResticOtgPassword
 import com.xayah.core.datastore.saveResticOtgRepoConfigId
 import com.xayah.core.datastore.saveResticOtgRepoPath
+import com.xayah.core.datastore.resticOtgPasswordCandidates
 import com.xayah.core.model.restic.ResticBackupApp
 import com.xayah.core.model.util.formatSize
 import com.xayah.core.restic.ResticNative
@@ -39,6 +42,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import com.xayah.core.util.toFriendlyMessage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -391,17 +395,27 @@ class ResticViewModel @Inject constructor(
      * 尝试用默认密码零交互登记单个候选；默认密码不可解则弹密码框。
      */
     private suspend fun tryRegisterDiscovered(repo: DiscoveredRepo) {
-        val defaultPassword = "databackup_default"
         _otgInitializationState.value = InitializationState.Validating
-        val valid = try {
-            resticRepo.validateRepository(repo.path, defaultPassword)
-        } catch (e: Exception) {
-            Log.e(TAG, "tryRegisterDiscovered: 默认密码校验异常", e)
-            false
+        // 已保存的 OTG 密码优先；旧仓库用历史默认密码 databackup_default；新仓库可能真的没有密码（空串）。
+        // 依次尝试，哪个能打开就按哪个密码登记，避免把无密码仓库误判成需要手输密码。
+        val candidates = resticOtgPasswordCandidates(context.readResticOtgPassword())
+        var validPassword: String? = null
+        for (candidate in candidates) {
+            val valid = try {
+                resticRepo.validateRepository(repo.path, candidate)
+            } catch (e: Exception) {
+                Log.e(TAG, "tryRegisterDiscovered: 密码校验异常 candidateLength=${candidate.length}", e)
+                false
+            }
+            if (valid) {
+                validPassword = candidate
+                break
+            }
         }
-        if (valid) {
-            // 默认密码可解：零交互完成登记
-            persistBootstrapResult(repo.path, repo.configId, defaultPassword)
+        val matchedPassword = validPassword
+        if (matchedPassword != null) {
+            // 零交互完成登记，同时保存实际生效的密码（空串表示无密码仓库）
+            persistBootstrapResult(repo.path, repo.configId, matchedPassword)
         } else {
             // 用了自定义密码：弹密码框，记住待登记的候选
             Log.d(TAG, "tryRegisterDiscovered: 默认密码不可解，需用户输入密码: ${repo.path}")
@@ -604,7 +618,11 @@ class ResticViewModel @Inject constructor(
         return true
     }
 
-    suspend fun initializeOrValidateRepository(selectedPath: String): Boolean {
+    /**
+     * 初始化或校验仓库。[password] 由初始化页的密码输入框给出：
+     * 空串表示无密码仓库（界面必须先经过无密码确认倒计时），非空则为用户输入的密码。
+     */
+    suspend fun initializeOrValidateRepository(selectedPath: String, password: String): Boolean {
         _initializationState.value = InitializationState.Checking
 
         return withContext(Dispatchers.IO) {
@@ -612,7 +630,6 @@ class ResticViewModel @Inject constructor(
                 // 0. 归一化仓库路径（选中目录本身或其父目录都认），避免建出嵌套空仓库
                 val resolved = resolveRepoPathForInit(selectedPath)
                 val repoPath = resolved.path
-                val password = readPasswordFor(repoPath)   // OTG 读 OTG 密码，本地读本地密码
                 val otg = isOtgPath(repoPath)
                 // 状态按仓库类型分流：本地走原状态流，OTG 额外同步到 OTG 状态流（保持老行为 + 让 OTG 页能收到进度）
                 val emit: (InitializationState) -> Unit = { state ->
@@ -658,6 +675,8 @@ class ResticViewModel @Inject constructor(
                         initSuccess
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _initializationState.value = InitializationState.Error(e.toFriendlyMessage(context))
                 false
@@ -691,6 +710,8 @@ class ResticViewModel @Inject constructor(
                     Log.e(TAG, "Restic init failed: $errorLog")
                     false
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Error initializing repository", e)
                 false
@@ -765,9 +786,7 @@ class ResticViewModel @Inject constructor(
     // 本地专用：清空本地键与本地状态（不触碰 OTG）
     fun clearInitializationState() {
         viewModelScope.launch {
-            context.saveResticRepoPath("")
-            context.saveResticPassword("")
-            context.saveResticRepoConfigId("")
+            context.clearActiveResticRepository()
             _repoPathState.value = ""
             _resticInitializedState.value = false
             _resticSnapshotCountState.value = 0
@@ -778,9 +797,7 @@ class ResticViewModel @Inject constructor(
     // OTG 专用：清空 OTG 键与 OTG 状态（不触碰本地）
     fun clearOtgInitializationState() {
         viewModelScope.launch {
-            context.saveResticOtgRepoPath("")
-            context.saveResticOtgPassword("")
-            context.saveResticOtgRepoConfigId("")
+            context.clearOtgResticRepository()
             _otgRepoPathState.value = ""
             _otgInitializedState.value = false
             _otgSnapshotCountState.value = 0
@@ -803,11 +820,14 @@ class ResticViewModel @Inject constructor(
         _isReinitializing.value = false
     }
 
-    suspend fun deleteAndReinitializeRepository(repoPath: String): Boolean {
+    /**
+     * 删除旧仓库后立即用 [password] 重新初始化。
+     * 空串（无密码重建）必须由界面先经过无密码确认倒计时再调用这里。
+     */
+    suspend fun deleteAndReinitializeRepository(repoPath: String, password: String): Boolean {
         return withContext(Dispatchers.IO) {
             if (resticRepo.deleteRepository(repoPath)) {
-                // 密码分流：OTG 用 OTG 密码，本地用本地密码
-                initializeRepository(repoPath, readPasswordFor(repoPath))
+                initializeRepository(repoPath, password)
             } else false
         }
     }
@@ -815,6 +835,16 @@ class ResticViewModel @Inject constructor(
     suspend fun getRepoPath(): String {
         return context.readResticRepoPath() ?: File(context.filesDir, "restic_repo").absolutePath
     }
+
+    /**
+     * 读取当前已保存的仓库密码，用于初始化页密码框回填：
+     * - 非空：已有密码仓库（含旧版默认密码）；
+     * - 空串：已登记的无密码仓库；
+     * - null：从未保存过密码（全新 OTG 盘 / 初次使用）。
+     * 界面仅在字段最终为空且执行新建/重建时才启动无密码倒计时确认。
+     */
+    suspend fun getStoredPassword(isOtg: Boolean): String? =
+        if (isOtg) context.readResticOtgPassword() else context.readResticPassword()
 
     private suspend fun getResticPassword(): String {
         return context.readResticPassword() ?: "databackup_default"
@@ -903,11 +933,6 @@ class ResticViewModel @Inject constructor(
         if (isOtgPath(repoPath)) context.saveResticOtgPassword(password)
         else context.saveResticPassword(password)
     }
-
-    // 统一读密码：OTG 读 OTG 键，其余读本地键；均缺省 databackup_default
-    private suspend fun readPasswordFor(repoPath: String): String =
-        (if (isOtgPath(repoPath)) context.readResticOtgPassword() else context.readResticPassword())
-            ?: "databackup_default"
 
     override suspend fun onEvent(state: ResticUiState, intent: ResticUiIntent) {}
 

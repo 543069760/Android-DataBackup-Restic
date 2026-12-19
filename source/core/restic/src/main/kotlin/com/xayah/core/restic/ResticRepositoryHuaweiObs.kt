@@ -6,7 +6,7 @@ import com.xayah.core.model.database.CloudEntity
 import com.xayah.core.model.database.HuaweiObsExtra
 import com.xayah.core.model.restic.ResticBackupFiles
 import com.xayah.core.rootservice.ICallback
-import com.xayah.core.datastore.readResticPassword
+import com.xayah.core.datastore.readLegacyResticPassword
 import com.xayah.core.datastore.readHuaweiObsResticPassword
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -37,9 +37,16 @@ class ResticRepositoryHuaweiObs @Inject constructor(
 
     override suspend fun resolveResticPassword(cloudEntity: CloudEntity): String {
         val extra = ResticShared.json.decodeFromString<HuaweiObsExtra>(cloudEntity.extra)
+        if (extra.resticInitialized) return extra.resticPassword
         return extra.resticPassword.ifEmpty {
-            shared.context.readHuaweiObsResticPassword() ?: shared.context.readResticPassword() ?: ""
+            shared.context.readHuaweiObsResticPassword() ?: shared.context.readLegacyResticPassword() ?: ""
         }
+    }
+
+    override suspend fun isPasswordConfigured(cloudEntity: CloudEntity): Boolean {
+        val extra = ResticShared.json.decodeFromString<HuaweiObsExtra>(cloudEntity.extra)
+        if (extra.resticInitialized || extra.resticPassword.isNotEmpty()) return true
+        return shared.context.readHuaweiObsResticPassword() != null || shared.context.readLegacyResticPassword() != null
     }
 
     override suspend fun checkRepository(

@@ -46,7 +46,7 @@
     <string name="initializing">正在初始化…</string>
     <string name="error">错误</string>
     <string name="restic_password">Restic 仓库密码（本地）</string>
-    <string name="restic_password_warning">请牢记仓库密码，否则无法恢复仓库备份。如不设置，建议保持默认初始密码即可。</string>
+    <string name="restic_password_warning">请牢记仓库密码，否则无法恢复仓库备份。留空即不设置密码：任何能访问该仓库的人都可以解密读取、篡改或删除其中的备份数据，强烈建议设置密码。</string>
     <string name="initialize">初始化</string>
     <string name="restic_compression_level">Restic压缩等级</string>
     <string name="restic_compression_level_desc">等级数值越大压缩率越高，但相应耗时越长、占用性能越多，请根据手机性能选择合适的压缩等级。此设置仅在初始化仓库时生效，仓库创建后修改不会改变已有仓库的压缩等级。</string>
@@ -57,6 +57,8 @@
     <string name="setup_init_confirm_message">将以 %1$s 压缩等级新建数据仓库，点「确认初始化」后立即开始建库。手动选择的压缩等级若与设备性能不匹配，备份流程可能变得非常缓慢，建议采用上方测试给出的推荐档位。初始化完成后压缩等级不可更改，若之后想换档位只能删除仓库重新初始化，已有备份会全部丢失。</string>
     <string name="setup_init_confirm_action">确认初始化</string>
     <string name="setup_init_confirm_cancel">取消</string>
+    <string name="setup_open_passwordless_confirm_title">确认以空密码尝试打开？</string>
+    <string name="setup_open_passwordless_confirm_message">当前密码框为空：将先尝试旧版默认密码，再尝试空密码，不会修改已有仓库的密码。若仓库使用自定义密码，请返回输入。</string>
     <string name="setup_repo_exists_notice">该目录下已存在数据仓库：本次不再重新初始化，将用当前密码直接打开 %1$s。压缩等级只在建库时写入，新的推荐值对已有仓库不生效。</string>
     <string name="setup_repo_exists_title">已存在数据仓库</string>
     <string name="setup_repo_exists_confirm">知道了</string>
@@ -67,10 +69,11 @@
     <string name="delete_existing_repository">删除现有仓库</string>
     <string name="repo_password_validation_failed">检测到现有数据仓库，但密码验证未通过。\n路径：%1$s\n\n若仍记得原密码，可返回重新输入；若已无法找回，可删除该仓库。删除只会移除仓库，之后需要你重新输入密码并点击初始化，不会自动重建。</string>
     <string name="delete_repository">删除仓库</string>
-    <string name="setup_repo_deleted_notice">原仓库已删除：%1$s\n\n删除与初始化是两个独立步骤：密码框已恢复为默认密码，确认后点击「初始化」新建仓库；如需其他密码，先修改密码框再点初始化。若当前处于「打开已有仓库」模式，请先重新选择目录。</string>
+    <string name="setup_repo_deleted_notice">原仓库已删除：%1$s\n\n删除与初始化是两个独立步骤：密码框已清空，点击「初始化」新建仓库；如需密码请先输入。留空会创建无密码仓库，需经过风险提示与倒计时确认。若当前处于「打开已有仓库」模式，请先重新选择目录。</string>
     <string name="setup_repo_deleted_state">已删除</string>
     <string name="setup_repo_init_success_title">仓库初始化完成</string>
-    <string name="setup_repo_init_success_keep">请立即截屏保存以下信息。仓库密码只在此处完整显示这一次，关闭后不再展示，忘记密码将无法恢复仓库备份。</string>
+    <string name="setup_repo_init_success_keep">请立即截屏保存以下信息。如设置了仓库密码，它只在此处完整显示这一次，关闭后不再展示，忘记密码将无法恢复仓库备份。</string>
+    <string name="setup_repo_init_success_no_password">未设置密码（仓库不受密码保护）</string>
     <string name="setup_repo_init_success_path">仓库路径</string>
     <string name="setup_repo_init_success_time">初始化时间</string>
     <string name="setup_repo_init_success_password">仓库密码</string>
@@ -90,7 +93,7 @@
     <string name="restic_existing_repo_hint">如需恢复旧手机设备的仓库备份，请务必选中你实际复制过来的那个仓库目录（或它的上一层目录，系统会自动识别其中的 restic_repo），并使用旧设备仓库密码打开。注意：实际打开的是你选中的目录，未必是下面显示的默认路径；目录选错，或密码与原仓库不一致，都会打开失败。</string>
     <string name="restic_default_values_note">以下仅为「全新仓库」才会用到的默认值，供参考核对，不代表你当前选中的仓库路径。可长按选中文本，或点击右侧按钮复制。</string>
     <string name="restic_default_repo_path">默认仓库路径</string>
-    <string name="restic_default_password">默认密码</string>
+    <string name="restic_default_password">旧版默认密码（仅兼容旧仓库）</string>
     <string name="copy">复制</string>
     <string name="copied">已复制到剪贴板</string>
     <string name="restic_existing_repo_warning">特别提示：必须与原有仓库密码一致，否则无法恢复其中备份；若误操作删除仓库，其中的备份将全部删除且无法恢复，请谨慎操作。</string>

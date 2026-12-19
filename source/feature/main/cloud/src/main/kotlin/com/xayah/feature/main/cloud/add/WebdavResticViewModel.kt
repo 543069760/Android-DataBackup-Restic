@@ -75,7 +75,7 @@ class WebdavResticViewModel @Inject constructor(
 
         val webdavExtra = cloudEntity.getExtraEntity<WebDAVExtra>() ?: return
         val savedPassword = webdavExtra.resticPassword
-        if (savedPassword.isNotEmpty()) {
+        if (webdavExtra.resticInitialized || savedPassword.isNotEmpty()) {
             _webdavPasswordState.value = savedPassword
             _webdavInitializationState.value = WebdavInitializationState.Success(cloudEntity.remote)
             Log.d(TAG, "已从账户恢复 WebDAV Restic 初始化状态: ${cloudEntity.remote}")

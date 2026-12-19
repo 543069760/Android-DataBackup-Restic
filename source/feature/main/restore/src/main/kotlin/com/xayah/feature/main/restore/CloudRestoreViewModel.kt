@@ -110,11 +110,11 @@ class CloudRestoreViewModel @Inject constructor(
                 Log.e(TAG, "prepareBatchRestore: 云端账户查询失败: $accountName")
                 return@withContext false
             }
-            val password = resolveResticPassword(cloudEntity)
-            if (password.isNullOrEmpty()) {
+            if (!backend(cloudEntity).isPasswordConfigured(cloudEntity)) {
                 Log.e(TAG, "prepareBatchRestore: restic 密码未配置")
                 return@withContext false
             }
+            val password = resolveResticPassword(cloudEntity)
 
             val targetBasePath = "${context.localBackupSaveDir()}/restore/"
             val backupBaseDir = context.readBackupDirectory() ?: context.localBackupSaveDir()
@@ -236,8 +236,11 @@ class CloudRestoreViewModel @Inject constructor(
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** 按账户类型解析 restic 仓库密码：委托到对应后端（账户级 extra 优先，回落 DataStore 全局值） */
-    private suspend fun resolveResticPassword(cloudEntity: CloudEntity): String? =
+    /**
+     * 按账户类型解析 restic 仓库密码：委托到对应后端（账户级 extra 优先，回落 DataStore 全局值）。
+     * 空串是合法的仓库密码（无密码仓库），不能再当作「未配置」拦截。
+     */
+    private suspend fun resolveResticPassword(cloudEntity: CloudEntity): String =
         backend(cloudEntity).resolveResticPassword(cloudEntity)
 
     /**
@@ -338,11 +341,11 @@ class CloudRestoreViewModel @Inject constructor(
         // 整个加载流程（SQLite 缓存解析 / labels.json / PackageManager 取标签 / 分组）
         // 全部放到 IO 线程：云端应用数量多时这些操作在主线程会造成明显卡顿。
         viewModelScope.launch(Dispatchers.IO) {
-            val password = resolveResticPassword(cloudEntity)
-            if (password.isNullOrEmpty()) {
+            if (!backend(cloudEntity).isPasswordConfigured(cloudEntity)) {
                 _uiState.value = CloudRestoreUiState.Error(context.getString(R.string.restore_password_not_configured))
                 return@launch
             }
+            val password = resolveResticPassword(cloudEntity)
             val accountId = encodeAccountId(cloudEntity.name)
             // 填充用户 Tab 数据源（双保险 runCatching，getUsers 内部已兜底）
             runCatching { _userList.value = rootService.getUsers() }
@@ -585,7 +588,8 @@ class CloudRestoreViewModel @Inject constructor(
         return withContext(Dispatchers.IO) {
             try {
                 val cloudEntity = cloudRepo.queryByName(accountName) ?: return@withContext false
-                val password = resolveResticPassword(cloudEntity) ?: return@withContext false   // 改
+                if (!backend(cloudEntity).isPasswordConfigured(cloudEntity)) return@withContext false
+                val password = resolveResticPassword(cloudEntity)
 
                 val sortedBackups = group.backups.sortedBy { backup ->
                     when (backup.dataType) {
@@ -681,7 +685,8 @@ class CloudRestoreViewModel @Inject constructor(
     suspend fun deleteCloudSnapshots(group: ResticBackupGroup): Boolean = withContext(Dispatchers.IO) {
         try {
             val cloudEntity = cloudRepo.queryByName(accountName) ?: return@withContext false
-            val password = resolveResticPassword(cloudEntity) ?: return@withContext false   // 改
+            if (!backend(cloudEntity).isPasswordConfigured(cloudEntity)) return@withContext false
+            val password = resolveResticPassword(cloudEntity)
 
             val sortedBackups = group.backups.sortedBy { backup ->
                 when (backup.dataType) {

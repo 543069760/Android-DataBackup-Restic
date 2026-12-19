@@ -68,7 +68,7 @@ class SmbResticViewModel @Inject constructor(
 
         val smbExtra = cloudEntity.getExtraEntity<SMBExtra>() ?: return
         val savedPassword = smbExtra.resticPassword
-        if (savedPassword.isNotEmpty()) {
+        if (smbExtra.resticInitialized || savedPassword.isNotEmpty()) {
             _smbPasswordState.value = savedPassword
             _smbInitializationState.value = SmbInitializationState.Success(cloudEntity.remote)
             Log.d(TAG, "已从账户恢复 SMB Restic 初始化状态: ${cloudEntity.remote}")

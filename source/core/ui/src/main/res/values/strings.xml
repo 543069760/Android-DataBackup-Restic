@@ -4,4 +4,13 @@
     <string name="increment">Added</string>
     <string name="speed">Speed</string>
     <string name="dedup_rate">Dedup</string>
+    <!-- Passwordless repository risk warning & confirmation -->
+    <string name="passwordless_warning_title">No repository password: backups are unprotected</string>
+    <string name="passwordless_warning_message">Without a password, anyone who can access this repository can decrypt, read, alter or delete your backups. Set a password whenever possible.</string>
+    <string name="passwordless_dialog_title">Continue without a password?</string>
+    <string name="passwordless_dialog_message">This repository will not be password-protected. Anyone who can access it can decrypt, read, alter or delete your backups, and metadata may also be readable.</string>
+    <string name="passwordless_dialog_wait">Please read the warning above. You can continue in %1$d seconds.</string>
+    <string name="passwordless_dialog_confirm">Continue anyway</string>
+    <string name="passwordless_dialog_confirm_countdown">Continue anyway (%1$d)</string>
+    <string name="passwordless_dialog_back">Set a password</string>
 </resources>

@@ -9,6 +9,7 @@ import com.xayah.core.data.repository.PackageRepository
 import com.xayah.core.data.repository.ResticRepoLocator
 import com.xayah.core.data.repository.TaskRepository
 import com.xayah.core.datastore.readResticOtgPassword
+import com.xayah.core.datastore.resticOtgPasswordCandidates
 import com.xayah.core.datastore.readResticOtgRepoPath
 import com.xayah.core.datastore.readResticActiveIsOtg
 import com.xayah.core.datastore.saveResticActiveIsOtg
@@ -277,12 +278,21 @@ class BackupViewModelImpl @Inject constructor(
 
             discovered.size == 1 -> {
                 val repo = discovered.first()
-                val defaultPwd = mContext.readResticOtgPassword() ?: "databackup_default"
-                if (resticRepo.validateRepository(repo.path, defaultPwd)) {
-                    // 默认密码可解 → 零交互静默登记（只写 OTG 独立键）
+                // 兼容三类 OTG 仓库：已登记密码、历史默认密码 databackup_default、真正的空密码。
+                val candidates = resticOtgPasswordCandidates(mContext.readResticOtgPassword())
+                var matchedPassword: String? = null
+                for (candidate in candidates) {
+                    if (resticRepo.validateRepository(repo.path, candidate)) {
+                        matchedPassword = candidate
+                        break
+                    }
+                }
+                val matched = matchedPassword
+                if (matched != null) {
+                    // 零交互静默登记（只写 OTG 独立键），空串会同时标记为无密码仓库
                     mContext.saveResticOtgRepoPath(repo.path)
                     mContext.saveResticOtgRepoConfigId(repo.configId)
-                    mContext.saveResticOtgPassword(defaultPwd)
+                    mContext.saveResticOtgPassword(matched)
                 } else {
                     // 自定义密码 → 引导去设置页 bootstrap
                     emitEffectOnIO(

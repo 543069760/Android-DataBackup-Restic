@@ -7,7 +7,7 @@ import com.xayah.core.model.database.AwsS3Extra
 import com.xayah.core.model.database.AwsS3Protocol
 import com.xayah.core.model.restic.ResticBackupFiles
 import com.xayah.core.rootservice.ICallback
-import com.xayah.core.datastore.readResticPassword
+import com.xayah.core.datastore.readLegacyResticPassword
 import com.xayah.core.datastore.readAwsS3ResticPassword
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -50,9 +50,16 @@ class ResticRepositoryAwsS3 @Inject constructor(
 
     override suspend fun resolveResticPassword(cloudEntity: CloudEntity): String {
         val extra = ResticShared.json.decodeFromString<AwsS3Extra>(cloudEntity.extra)
+        if (extra.resticInitialized) return extra.resticPassword
         return extra.resticPassword.ifEmpty {
-            shared.context.readAwsS3ResticPassword() ?: shared.context.readResticPassword() ?: ""
+            shared.context.readAwsS3ResticPassword() ?: shared.context.readLegacyResticPassword() ?: ""
         }
+    }
+
+    override suspend fun isPasswordConfigured(cloudEntity: CloudEntity): Boolean {
+        val extra = ResticShared.json.decodeFromString<AwsS3Extra>(cloudEntity.extra)
+        if (extra.resticInitialized || extra.resticPassword.isNotEmpty()) return true
+        return shared.context.readAwsS3ResticPassword() != null || shared.context.readLegacyResticPassword() != null
     }
 
     override suspend fun checkRepository(

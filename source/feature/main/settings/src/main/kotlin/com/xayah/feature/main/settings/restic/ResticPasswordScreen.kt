@@ -15,6 +15,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.xayah.core.ui.component.PasswordlessConfirmDialog
+import com.xayah.core.ui.component.PasswordlessRiskCard
 import com.xayah.core.ui.util.LocalNavController
 import com.xayah.feature.main.settings.R
 
@@ -30,6 +32,7 @@ fun ResticPasswordScreen() {
     // 本地编辑状态
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
+    var showPasswordlessConfirm by remember { mutableStateOf(false) }
 
     // 初始化时加载已有密码
     LaunchedEffect(Unit) {
@@ -48,9 +51,12 @@ fun ResticPasswordScreen() {
                 actions = {
                     TextButton(
                         onClick = {
-                            // 核心修复：移除 context 参数，仅传递字符串
-                            viewModel.savePassword(password)
-                            navController.navigateUp()
+                            if (password.isEmpty()) {
+                                showPasswordlessConfirm = true
+                            } else {
+                                viewModel.savePassword(password)
+                                navController.navigateUp()
+                            }
                         }
                     ) {
                         Text(stringResource(id = R.string.save))
@@ -85,6 +91,10 @@ fun ResticPasswordScreen() {
                 singleLine = true
             )
 
+            if (password.isEmpty()) {
+                PasswordlessRiskCard(modifier = Modifier.fillMaxWidth())
+            }
+
             // 描述文本
             Text(
                 text = stringResource(id = R.string.restic_password_desc),
@@ -92,5 +102,16 @@ fun ResticPasswordScreen() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+
+    if (showPasswordlessConfirm) {
+        PasswordlessConfirmDialog(
+            onDismissRequest = { showPasswordlessConfirm = false },
+            onConfirm = {
+                showPasswordlessConfirm = false
+                viewModel.savePassword(password)
+                navController.navigateUp()
+            },
+        )
     }
 }

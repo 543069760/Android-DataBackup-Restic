@@ -11,7 +11,8 @@
     <string name="restic_repo_path">Restic仓库路径（仅指本地）</string>
     <string name="restic_repo_path_desc">设置Restic备份仓库的存储路径（仅指本地）</string>
     <string name="restic_password">Restic密码（仅指本地）</string>
-    <string name="restic_password_desc">用于加密和解密Restic仓库的密码（仅指本地）</string>
+    <string name="restic_init_password_label">仓库密码（留空则不设密码）</string>
+    <string name="restic_password_desc">本地 Restic 仓库密码：用于加密和解密本地仓库。留空表示不设置密码，任何能访问仓库的人都可以解密读取、篡改或删除备份（不推荐）；保存前需等待风险确认倒计时。</string>
     <string name="restic_enable_compression">启用压缩</string>
     <string name="restic_enable_compression_desc">在备份时启用数据压缩以节省存储空间</string>
     <string name="save">保存</string>
@@ -49,12 +50,12 @@
     <!-- 仓库场景说明 / 注意事项（与首次引导同一套逻辑，含可复制的默认值） -->
     <string name="restic_choose_new_repo">点我选择新仓库</string>
     <string name="restic_repo_scene_note">场景一（全新仓库）：选中你打算存放备份的目录，应用会在其下创建 restic_repo 仓库并完成初始化。\n场景二（已有仓库 / 从旧设备复制过来）：把整个 restic_repo 文件夹完整复制过来后，在此选中它的上一层目录，系统会自动识别位于其下的 restic_repo，并用原仓库密码打开。\n注意：实际生效的是你选中的目录，未必是下面显示的默认路径；目录选错或密码与原仓库不一致都会失败。</string>
-    <string name="restic_repo_default_values_note">以下仅为「全新仓库」才会用到的默认值，供参考核对，不代表你当前选中的目录。可长按选中文本，或点击右侧按钮复制。</string>
+    <string name="restic_repo_default_values_note">以下为兼容旧仓库的历史默认值，仅供核对参考，不代表你当前选中的目录。可长按选中文本，或点击右侧按钮复制。全新仓库初始化时密码框默认留空：可输入自定义密码，留空则仓库不设密码（会先显示风险提示并需倒计时确认）。</string>
     <string name="restic_default_repo_path">默认仓库路径</string>
-    <string name="restic_default_password">默认密码</string>
+    <string name="restic_default_password">旧版默认密码（仅兼容旧仓库）</string>
     <string name="restic_repo_caution_note">注意事项：\n1. 密码必须与原仓库完全一致，否则校验失败，应用会提示是否删除重建，一旦删除将清空该仓库内的全部备份。\n2. 复制仓库时务必完整复制整个 restic_repo 文件夹（含 config/data/keys/snapshots），缺文件会导致仓库不可用。\n3. 目录选错可能会新建一个空仓库：提示成功，但恢复不出旧设备的数据。</string>
     <!-- 已初始化状态下的密码处理提示（重新初始化按钮下方） -->
-    <string name="restic_password_fix_hint">仓库密码提示：请先返回设置页，把仓库密码修改为该仓库的正确密码并保存，之后再回来选择对应的初始化目录进行初始化。</string>
+    <string name="restic_password_fix_hint">仓库密码提示：直接在本页的「仓库密码」框中输入该仓库的正确密码（旧版仓库未保存密码时默认值为 databackup_default）；若原仓库是无密码仓库，请清空密码框。留空执行新建或删除重建前会显示风险提示并需等待倒计时确认。目录选择正确后点击「初始化」即可。</string>
     <!-- 全新仓库建库预检提示 -->
     <string name="restic_init_dir_not_empty">目标目录已存在且非空，无法在此创建全新仓库。请另选目录，或直接选择这个已有仓库：%1$s</string>
     <string name="restic_init_not_writable">目标目录不可写，已中止初始化。请另选一个目录：%1$s</string>

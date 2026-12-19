@@ -92,10 +92,12 @@ class CloudFilesRestoreViewModel @Inject constructor(
     private fun backend(cloudEntity: CloudEntity): CloudResticBackend =
         resticBackends.getValue(cloudEntity.type)
 
-    /** 按账户类型解析 restic 仓库密码：账户级(extra) 优先，回落 DataStore 全局值 */
-    private suspend fun resolveResticPassword(cloudEntity: CloudEntity): String? {
-        return backend(cloudEntity).resolveResticPassword(cloudEntity)
-    }
+    /**
+     * 按账户类型解析 restic 仓库密码：账户级(extra) 优先，回落 DataStore 全局值。
+     * 空串是合法的仓库密码（无密码仓库），不能再当作「未配置」拦截。
+     */
+    private suspend fun resolveResticPassword(cloudEntity: CloudEntity): String =
+        backend(cloudEntity).resolveResticPassword(cloudEntity)
 
     fun setCloudEntity(accountName: String) {
         Log.d(TAG, "=== setCloudEntity 开始 ===")
@@ -174,15 +176,15 @@ class CloudFilesRestoreViewModel @Inject constructor(
 
             // ---- 阶段二：后台重建，完成后静默替换 ----
             try {
-                Log.d(TAG, "读取 Restic 密码配置")
-                val password = resolveResticPassword(cloudEntity)
-                if (password.isNullOrEmpty()) {
-                    Log.e(TAG, "Restic密码未配置或为空")
+                if (!backend(cloudEntity).isPasswordConfigured(cloudEntity)) {
+                    Log.e(TAG, "Restic密码未配置")
                     if (cached.isEmpty()) {
                         _uiState.value = CloudFilesRestoreUiState.Error(context.getString(R.string.restore_password_not_configured))
                     }
                     return@launch
                 }
+                Log.d(TAG, "读取 Restic 密码配置")
+                val password = resolveResticPassword(cloudEntity)
                 Log.d(TAG, "Restic密码配置已读取 (长度: ${password.length})")
 
                 Log.d(TAG, "开始调用 listBackedUpFiles (JNI 模式), type=${cloudEntity.type}")
@@ -243,8 +245,9 @@ class CloudFilesRestoreViewModel @Inject constructor(
     suspend fun deleteCloudFileSnapshots(group: ResticFileBackupGroup): Boolean = withContext(Dispatchers.IO) {
         try {
             val cloudEntity = cloudRepo.queryByName(accountName) ?: return@withContext false
-            val password = resolveResticPassword(cloudEntity) ?: return@withContext false
             val backend = backend(cloudEntity)
+            if (!backend.isPasswordConfigured(cloudEntity)) return@withContext false
+            val password = resolveResticPassword(cloudEntity)
 
             val sortedBackups = group.backups.sortedBy { backup ->
                 when (backup.dataType) {
@@ -298,11 +301,11 @@ class CloudFilesRestoreViewModel @Inject constructor(
                     Log.e(TAG, "云端账户不存在: $accountName")
                     return@withContext false
                 }
-                val password = resolveResticPassword(cloudEntity)
-                if (password.isNullOrEmpty()) {
-                    Log.e(TAG, "Restic密码为空")
+                if (!backend(cloudEntity).isPasswordConfigured(cloudEntity)) {
+                    Log.e(TAG, "Restic密码未配置")
                     return@withContext false
                 }
+                val password = resolveResticPassword(cloudEntity)
                 val ok = extractGroup(cloudEntity, backend(cloudEntity), password, group, 0, 1)
                 _resticProgress.value = if (ok) ResticProgressState(isCompleted = true) else ResticProgressState()
                 ok
@@ -344,11 +347,11 @@ class CloudFilesRestoreViewModel @Inject constructor(
 
             val tRepo = System.currentTimeMillis()
             val cloudEntity = cloudRepo.queryByName(accountName) ?: return@withContext false
-            val password = resolveResticPassword(cloudEntity)
-            if (password.isNullOrEmpty()) {
-                Log.e(TAG, "prepareBatchRestore: Restic 密码为空")
+            if (!backend(cloudEntity).isPasswordConfigured(cloudEntity)) {
+                Log.e(TAG, "prepareBatchRestore: Restic 密码未配置")
                 return@withContext false
             }
+            val password = resolveResticPassword(cloudEntity)
             val backend = backend(cloudEntity)
             Log.d(PERF_TAG, "阶段[解析账户/密码] 耗时 ${System.currentTimeMillis() - tRepo}ms account=${cloudEntity.name}")
 
