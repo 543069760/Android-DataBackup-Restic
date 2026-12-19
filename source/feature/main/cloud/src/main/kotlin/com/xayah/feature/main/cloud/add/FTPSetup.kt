@@ -14,7 +14,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -62,12 +61,7 @@ import com.xayah.core.ui.viewmodel.IndexUiEffect
 import com.xayah.feature.main.cloud.AccountSetupScaffold
 import com.xayah.feature.main.cloud.R
 import com.xayah.feature.main.cloud.SetupTextField
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 
@@ -138,6 +132,7 @@ fun PageFTPSetup() {
                             name = name, remote = remote, url = url,
                             username = username, password = password, port = port,
                             resticPassword = ftpPassword,
+                            resticInitialized = ftpInitState is FtpResticViewModel.FtpInitializationState.Success,
                         )
                         viewModel.emitIntent(IndexUiIntent.TestConnection)
                     }
@@ -156,6 +151,7 @@ fun PageFTPSetup() {
                         name = name, remote = remote, url = url,
                         username = username, password = password, port = port,
                         resticPassword = ftpPassword,
+                        resticInitialized = ftpInitState is FtpResticViewModel.FtpInitializationState.Success,
                     )
                 },
                 check = {
@@ -307,6 +303,7 @@ fun PageFTPSetup() {
                             name = name, remote = remote, url = url,
                             username = username, password = password, port = port,
                             resticPassword = ftpPassword,
+                            resticInitialized = ftpInitState is FtpResticViewModel.FtpInitializationState.Success,
                         )
                         viewModel.emitIntent(IndexUiIntent.SetRemotePath(context = context))
                         remote = viewModel.uiState.value.cloudEntity?.remote ?: remote
@@ -337,103 +334,35 @@ fun PageFTPSetup() {
                         )
                     }
             }
-            Title(
-                enabled = uiState.isProcessing.not(),
-                title = stringResource(id = R.string.s3_restic_initialization)
-            ) {
-                // FTP Restic 密码设置
-                SetupTextField(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .paddingHorizontal(SizeTokens.Level24),
-                    enabled = uiState.isProcessing.not(),
-                    value = ftpPassword,
-                    visualTransformation = if (ftpPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    leadingIcon = ImageVector.vectorResource(id = R.drawable.ic_rounded_key),
-                    trailingIcon = if (ftpPasswordVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                    onTrailingIconClick = {
-                        ftpPasswordVisible = ftpPasswordVisible.not()
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    onValueChange = {
-                        ftpPassword = it
-                        ftpViewModel.saveFtpPassword(it)
-                    },
-                    label = stringResource(id = R.string.s3_restic_password)
-                )
-
-                // 初始化状态显示
-                val initStatus = when (val state = ftpInitState) {
-                    is FtpResticViewModel.FtpInitializationState.Idle ->
-                        stringResource(id = R.string.s3_restic_not_initialized)
-                    is FtpResticViewModel.FtpInitializationState.Initializing ->
-                        stringResource(id = R.string.s3_restic_initializing)
-                    is FtpResticViewModel.FtpInitializationState.Success ->
-                        stringResource(id = R.string.s3_restic_initialized_at, state.repoPath)
-                    is FtpResticViewModel.FtpInitializationState.Error ->
-                        stringResource(id = R.string.s3_restic_init_failed, state.message)
-                }
-
-                val statusColor = when (ftpInitState) {
-                    is FtpResticViewModel.FtpInitializationState.Success -> MaterialTheme.colorScheme.primary
-                    is FtpResticViewModel.FtpInitializationState.Error -> MaterialTheme.colorScheme.error
-                    else -> MaterialTheme.colorScheme.onSurface
-                }
-
-                Clickable(
-                    enabled = uiState.isProcessing.not() && remote.isNotEmpty(),
-                    title = stringResource(id = R.string.s3_restic_init_status),
-                    value = initStatus,
-                    onClick = {
-                        if (ftpInitState is FtpResticViewModel.FtpInitializationState.Idle && ftpPassword.isNotEmpty()) {
-                            scope.launch {
-                                ftpViewModel.initializeFtpRepository(
-                                    name = name,
-                                    host = url,
-                                    port = port.toIntOrNull() ?: 21,
-                                    username = username,
-                                    pass = password,
-                                    remotePath = remote,
-                                    password = ftpPassword
-                                )
-                            }
-                        }
-                    }
-                )
-
-                // 初始化按钮
-                Button(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .paddingHorizontal(SizeTokens.Level24),
-                    enabled = uiState.isProcessing.not() &&
-                            remote.isNotEmpty() &&
-                            ftpPassword.isNotEmpty() &&
-                            ftpInitState !is FtpResticViewModel.FtpInitializationState.Initializing,
-                    onClick = {
-                        scope.launch {
-                            ftpViewModel.initializeFtpRepository(
-                                name = name,
-                                host = url,
-                                port = port.toIntOrNull() ?: 21,
-                                username = username,
-                                pass = password,
-                                remotePath = remote,
-                                password = ftpPassword
-                            )
-                        }
-                    }
-                ) {
-                    if (ftpInitState is FtpResticViewModel.FtpInitializationState.Initializing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp
+            CloudResticInitSection(
+                password = ftpPassword,
+                onPasswordChange = { ftpPassword = it; ftpViewModel.saveFtpPassword(it) },
+                passwordVisible = ftpPasswordVisible,
+                onPasswordVisibleChange = { ftpPasswordVisible = ftpPasswordVisible.not() },
+                isProcessing = uiState.isProcessing,
+                remote = remote,
+                isIdle = ftpInitState is FtpResticViewModel.FtpInitializationState.Idle,
+                isInitializing = ftpInitState is FtpResticViewModel.FtpInitializationState.Initializing,
+                initStatus = when (val state = ftpInitState) {
+                    is FtpResticViewModel.FtpInitializationState.Idle -> stringResource(id = R.string.s3_restic_not_initialized)
+                    is FtpResticViewModel.FtpInitializationState.Initializing -> stringResource(id = R.string.s3_restic_initializing)
+                    is FtpResticViewModel.FtpInitializationState.Success -> stringResource(id = R.string.s3_restic_initialized_at, state.repoPath)
+                    is FtpResticViewModel.FtpInitializationState.Error -> stringResource(id = R.string.s3_restic_init_failed, state.message)
+                },
+                onInitialize = {
+                    scope.launch {
+                        ftpViewModel.initializeFtpRepository(
+                            name = name,
+                            host = url,
+                            port = port.toIntOrNull() ?: 21,
+                            username = username,
+                            pass = password,
+                            remotePath = remote,
+                            password = ftpPassword
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
                     }
-                    Text(text = stringResource(id = R.string.s3_restic_initialize))
                 }
-            }
+            )
         }
     }
 }

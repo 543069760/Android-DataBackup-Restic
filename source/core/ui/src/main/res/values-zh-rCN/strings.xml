@@ -4,4 +4,13 @@
     <string name="increment">增量</string>
     <string name="speed">速度</string>
     <string name="dedup_rate">去重率</string>
+    <!-- 无密码仓库风险提示与确认 -->
+    <string name="passwordless_warning_title">未设置仓库密码，备份数据不受保护</string>
+    <string name="passwordless_warning_message">不使用密码时，任何能访问该仓库的人都可以解密读取、篡改或删除其中的备份数据。强烈建议设置密码。</string>
+    <string name="passwordless_dialog_title">确认不使用密码？</string>
+    <string name="passwordless_dialog_message">该仓库将不设密码。任何能访问它的人都可以解密读取、篡改或删除其中的备份数据，元数据也可能被读取。</string>
+    <string name="passwordless_dialog_wait">请仔细阅读上述风险，%1$d 秒后才能继续。</string>
+    <string name="passwordless_dialog_confirm">仍然继续</string>
+    <string name="passwordless_dialog_confirm_countdown">仍然继续（%1$d）</string>
+    <string name="passwordless_dialog_back">返回设置密码</string>
 </resources>

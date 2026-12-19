@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,10 +35,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.ui.platform.LocalContext
@@ -54,6 +58,8 @@ import com.xayah.core.ui.component.BodyMediumText
 import com.xayah.core.ui.component.BodySmallText
 import com.xayah.core.ui.component.Card
 import com.xayah.core.ui.component.LabelSmallText
+import com.xayah.core.ui.component.PasswordlessConfirmDialog
+import com.xayah.core.ui.component.PasswordlessRiskCard
 import com.xayah.core.ui.material3.CardDefaults
 import com.xayah.core.ui.theme.ThemedColorSchemeKeyTokens
 import com.xayah.core.ui.theme.value
@@ -68,6 +74,13 @@ import com.xayah.core.ui.util.LocalNavController
 import com.xayah.core.util.navigateSingle
 import com.xayah.feature.main.settings.R
 import java.io.File
+import kotlinx.coroutines.launch
+
+/** 初始化页中需要先经过无密码确认倒计时才能执行的动作。 */
+private sealed interface PasswordlessAction {
+    data class Initialize(val parent: String) : PasswordlessAction
+    data class DeleteAndReinitialize(val repoPath: String) : PasswordlessAction
+}
 
 @ExperimentalMaterial3Api
 @Composable
@@ -232,6 +245,14 @@ private fun InitializationView(
 ) {
     val context = LocalContext.current
     val navController = LocalNavController.current!!
+    val scope = rememberCoroutineScope()
+    // 仓库密码：进入页面时回填当前类型（本地/OTG）的已保存密码；留空即无密码仓库。
+    var password by remember { mutableStateOf("") }
+    LaunchedEffect(isOtg) {
+        password = viewModel.getStoredPassword(isOtg).orEmpty()
+    }
+    // 非 null 表示正在等待无密码确认倒计时；确认后执行对应初始化/重建动作。
+    var pendingPasswordlessAction by remember { mutableStateOf<PasswordlessAction?>(null) }
 
     // 建库实际使用的压缩档位：与 ResticRepository.initRepository 内部读的是同一个 key，
     // 上面的提示文案要如实反映「点下去会用什么档位」，不能写死 AUTO。
@@ -398,7 +419,25 @@ private fun InitializationView(
                 )
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // 本地与 OTG 共用：已有仓库可回显/修改密码；全新仓库可留空（真正的无密码仓库）或输入自定义密码。
+            OutlinedTextField(
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !pickerBusy,
+                value = password,
+                onValueChange = { password = it },
+                singleLine = true,
+                label = { Text(stringResource(id = R.string.restic_init_password_label)) },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            )
+            if (password.isEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                PasswordlessRiskCard(modifier = Modifier.fillMaxWidth())
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
 
             // 压缩档位只在建库时写入仓库 config，事后改设置不会回头生效：
             // 摆到按钮正上方，避免用户建完库才发现用的是 AUTO 而不是压测推荐值。
@@ -420,14 +459,22 @@ private fun InitializationView(
             Button(
                 onClick = {
                     if (selectedPath.isNotEmpty()) {
-                        viewModel.launchOnIO {
+                        scope.launch {
                             val parent = if (isOtg) {
                                 viewModel.resolveOtgRepoParent(selectedPath)   // → /mnt/media_rw/<UUID>
                             } else {
                                 selectedPath
                             }
                             if (!parent.isNullOrEmpty()) {
-                                viewModel.initializeOrValidateRepository(parent)  // 内部再拼 restic_repo
+                                if (password.isEmpty()) {
+                                    // 无密码新建/打开：先强提醒并由对话框把确认按钮锁到倒计时结束
+                                    pendingPasswordlessAction = PasswordlessAction.Initialize(parent)
+                                } else {
+                                    // 仓库操作交给 ViewModel 作用域，避免旋转/重组取消协程
+                                    viewModel.launchOnIO {
+                                        viewModel.initializeOrValidateRepository(parent, password)  // 内部再拼 restic_repo
+                                    }
+                                }
                             }
                             // parent 为空表示未插盘/取不到 UUID：可在 ViewModel 侧置 Error 状态提示（TODO#3）
                         }
@@ -466,6 +513,25 @@ private fun InitializationView(
             ResticRepoGuideCards()
             Spacer(modifier = Modifier.height(16.dp))
         }
+    }
+
+    // 无密码确认：倒计时结束前「仍然继续」保持禁用
+    pendingPasswordlessAction?.let { action ->
+        PasswordlessConfirmDialog(
+            onDismissRequest = { pendingPasswordlessAction = null },
+            onConfirm = {
+                pendingPasswordlessAction = null
+                // 删除重建同样由 ViewModel 作用域持有，避免设置的变更取消进行中的仓库操作
+                viewModel.launchOnIO {
+                    when (action) {
+                        is PasswordlessAction.Initialize ->
+                            viewModel.initializeOrValidateRepository(action.parent, "")
+                        is PasswordlessAction.DeleteAndReinitialize ->
+                            viewModel.deleteAndReinitializeRepository(action.repoPath, "")
+                    }
+                }
+            },
+        )
     }
 
     // 第一层：密码校验失败提示，点「删除并重新初始化」不再直接执行，而是转入二次确认
@@ -513,8 +579,13 @@ private fun InitializationView(
                 TextButton(
                     onClick = {
                         onDeleteConfirmDialogChange(false)
-                        viewModel.launchOnIO {
-                            viewModel.deleteAndReinitializeRepository(repoPathToDelete)
+                        if (password.isEmpty()) {
+                            // 删除后以空密码重建同样属于无密码初始化，必须经过风险提示与倒计时确认。
+                            pendingPasswordlessAction = PasswordlessAction.DeleteAndReinitialize(repoPathToDelete)
+                        } else {
+                            viewModel.launchOnIO {
+                                viewModel.deleteAndReinitializeRepository(repoPathToDelete, password)
+                            }
                         }
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),

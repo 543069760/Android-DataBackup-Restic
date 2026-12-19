@@ -81,11 +81,13 @@ class IndexViewModel @Inject constructor(
         name: String, remote: String, url: String,
         username: String, password: String, port: String,
         resticPassword: String = "",          // 新增：账户级 restic 仓库密码
+        resticInitialized: Boolean,
     ) {
         val extra = GsonUtil().toJson(
             FTPExtra(
                 port = port.toIntOrNull() ?: 21,
                 resticPassword = resticPassword, // 新增
+                resticInitialized = resticInitialized,
             )
         )
         emitIntent(
@@ -106,6 +108,7 @@ class IndexViewModel @Inject constructor(
         username: String, password: String, port: String,
         domain: String = "",
         resticPassword: String = "",
+        resticInitialized: Boolean,
     ) {
         // share 从 remote 路径第一段自动提取（用户通过远程路径选择器选择 share）
         val share = remote.trim('/').takeWhile { it != '/' }.let { if (it.isEmpty()) "" else it }
@@ -115,6 +118,7 @@ class IndexViewModel @Inject constructor(
                 share = share,
                 domain = domain,
                 resticPassword = resticPassword,
+                resticInitialized = resticInitialized,
             )
         )
         emitIntent(
@@ -135,6 +139,7 @@ class IndexViewModel @Inject constructor(
         username: String, password: String, port: String,
         mode: SFTPAuthMode, privateKey: String,
         resticPassword: String = "",          // 新增：账户级 restic 仓库密码
+        resticInitialized: Boolean,
     ) {
         val extra = GsonUtil().toJson(
             SFTPExtra(
@@ -142,6 +147,7 @@ class IndexViewModel @Inject constructor(
                 privateKey = privateKey,
                 mode = mode,
                 resticPassword = resticPassword, // 新增
+                resticInitialized = resticInitialized,
             )
         )
         emitIntent(
@@ -201,12 +207,14 @@ class IndexViewModel @Inject constructor(
         insecure: Boolean,
         protocol: WebDAVProtocol,               // 新增
         resticPassword: String = "",            // 新增
+        resticInitialized: Boolean,
     ) {
         val extra = GsonUtil().toJson(
             WebDAVExtra(
                 insecure = insecure,
                 protocol = protocol,
                 resticPassword = resticPassword,
+                resticInitialized = resticInitialized,
             )
         )
         // URL 栏只填地址（可带路径），端口由独立字段给出；落库的 host 仍是完整 endpoint。
@@ -231,12 +239,14 @@ class IndexViewModel @Inject constructor(
         bucket: String, endpoint: String,
         protocol: S3Protocol,
         resticPassword: String,
+        resticInitialized: Boolean,
     ): CloudEntity {
         val extra = GsonUtil().toJson(
             S3Extra(
                 type = type, accessKeyId = accessKeyId,
                 secretAccessKey = secretAccessKey, bucket = bucket, endpoint = endpoint,
                 protocol = protocol, resticPassword = resticPassword,
+                resticInitialized = resticInitialized,
             )
         )
         return CloudEntity(
@@ -257,12 +267,14 @@ class IndexViewModel @Inject constructor(
         bucket: String, endpoint: String,
         protocol: S3Protocol,
         resticPassword: String,
+        resticInitialized: Boolean,
     ): CloudEntity {
         val entity = buildS3CloudEntity(
             name = name, remote = remote, type = type,
             accessKeyId = accessKeyId, secretAccessKey = secretAccessKey,
             bucket = bucket, endpoint = endpoint,
             protocol = protocol, resticPassword = resticPassword,
+            resticInitialized = resticInitialized,
         )
         emitIntent(
             IndexUiIntent.UpdateEntity(
@@ -286,6 +298,7 @@ class IndexViewModel @Inject constructor(
         protocol: AwsS3Protocol,
         enableVirtualHostStyle: Boolean,
         resticPassword: String,
+        resticInitialized: Boolean,
     ): CloudEntity {
         val extra = GsonUtil().toJson(
             AwsS3Extra(
@@ -295,6 +308,7 @@ class IndexViewModel @Inject constructor(
                 protocol = protocol,
                 enableVirtualHostStyle = enableVirtualHostStyle,
                 resticPassword = resticPassword,
+                resticInitialized = resticInitialized,
             )
         )
         return CloudEntity(
@@ -316,6 +330,7 @@ class IndexViewModel @Inject constructor(
         protocol: AwsS3Protocol,
         enableVirtualHostStyle: Boolean,
         resticPassword: String,
+        resticInitialized: Boolean,
     ): CloudEntity {
         val entity = buildAwsS3CloudEntity(
             name = name, remote = remote, type = type,
@@ -324,6 +339,7 @@ class IndexViewModel @Inject constructor(
             protocol = protocol,
             enableVirtualHostStyle = enableVirtualHostStyle,
             resticPassword = resticPassword,
+            resticInitialized = resticInitialized,
         )
         emitIntent(
             IndexUiIntent.UpdateEntity(
@@ -346,6 +362,7 @@ class IndexViewModel @Inject constructor(
         bucket: String, endpoint: String,
         protocol: AliyunOssProtocol,
         resticPassword: String,
+        resticInitialized: Boolean,
     ): CloudEntity {
         val extra = GsonUtil().toJson(
             AliyunOssExtra(
@@ -353,6 +370,7 @@ class IndexViewModel @Inject constructor(
                 accessKeySecret = accessKeySecret, bucket = bucket,
                 endpoint = endpoint, protocol = protocol,
                 resticPassword = resticPassword,
+                resticInitialized = resticInitialized,
             )
         )
         return CloudEntity(
@@ -373,12 +391,14 @@ class IndexViewModel @Inject constructor(
         bucket: String, endpoint: String,
         protocol: AliyunOssProtocol,
         resticPassword: String,
+        resticInitialized: Boolean,
     ): CloudEntity {
         val entity = buildAliyunOssCloudEntity(
             name = name, remote = remote, type = type,
             accessKeyId = accessKeyId, accessKeySecret = accessKeySecret,
             bucket = bucket, endpoint = endpoint,
             protocol = protocol, resticPassword = resticPassword,
+            resticInitialized = resticInitialized,
         )
         emitIntent(
             IndexUiIntent.UpdateEntity(
@@ -401,6 +421,7 @@ class IndexViewModel @Inject constructor(
         bucket: String, endpoint: String,
         protocol: HuaweiObsProtocol,
         resticPassword: String,
+        resticInitialized: Boolean,
     ): CloudEntity {
         val extra = GsonUtil().toJson(
             HuaweiObsExtra(
@@ -408,6 +429,7 @@ class IndexViewModel @Inject constructor(
                 secretAccessKey = secretAccessKey, bucket = bucket,
                 endpoint = endpoint, protocol = protocol,
                 resticPassword = resticPassword,
+                resticInitialized = resticInitialized,
             )
         )
         return CloudEntity(
@@ -428,12 +450,14 @@ class IndexViewModel @Inject constructor(
         bucket: String, endpoint: String,
         protocol: HuaweiObsProtocol,
         resticPassword: String,
+        resticInitialized: Boolean,
     ): CloudEntity {
         val entity = buildHuaweiObsCloudEntity(
             name = name, remote = remote, type = type,
             accessKeyId = accessKeyId, secretAccessKey = secretAccessKey,
             bucket = bucket, endpoint = endpoint,
             protocol = protocol, resticPassword = resticPassword,
+            resticInitialized = resticInitialized,
         )
         emitIntent(
             IndexUiIntent.UpdateEntity(

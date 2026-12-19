@@ -306,10 +306,6 @@ internal class RestoreServiceLocalImpl @Inject constructor() : AbstractRestoreSe
             return false
         }
         val password = resolveLocalRepoPassword(repoPath)
-        if (password.isEmpty()) {
-            Log.e(mTAG, "本地仓库密码为空: $repoPath")
-            return false
-        }
         val primary = item.fullPath.takeIf { it.isNotBlank() && it != "/" }
         val candidates: List<String?> = if (primary != null) listOf(primary, null) else listOf(null)
         for (subPath in candidates) {
@@ -345,11 +341,11 @@ internal class RestoreServiceLocalImpl @Inject constructor() : AbstractRestoreSe
             Log.e(mTAG, "无对应 restic 后端: ${cloudEntity.type}")
             return false
         }
-        val password = backend.resolveResticPassword(cloudEntity)
-        if (password.isEmpty()) {
-            Log.e(mTAG, "云端 restic 密码解析失败: ${item.accountName}")
+        if (!backend.isPasswordConfigured(cloudEntity)) {
+            Log.e(mTAG, "云端 restic 密码未配置: ${item.accountName}")
             return false
         }
+        val password = backend.resolveResticPassword(cloudEntity)
         val subPath = item.fullPath.takeIf { it.isNotBlank() && it != "/" }
         return backend.restoreSnapshot(
             cloudEntity = cloudEntity,

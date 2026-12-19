@@ -467,7 +467,7 @@ internal class RestoreServiceLocalImpl @Inject constructor() : AbstractRestoreSe
         "${ConstantUtil.LEGACY_SHARED_PATH}/apps/$pkg/user_$userId"
 
     /** 密码解析统一走注册表：各后端 resolveResticPassword 内部 decode 自己的 extra 并回退对应 datastore */
-    private suspend fun resolveCloudPassword(cloudEntity: CloudEntity): String? {
+    private suspend fun resolveCloudPassword(cloudEntity: CloudEntity): String {
         return resticBackends.getValue(cloudEntity.type).resolveResticPassword(cloudEntity)
     }
 
@@ -532,7 +532,8 @@ internal class RestoreServiceLocalImpl @Inject constructor() : AbstractRestoreSe
                     password = mContext.readResticPassword()
                     Log.d("RestoreOtg", "extractOne: itemIsOtg=false repoPath=$repoPath")
                 }
-                if (repoPath.isNullOrEmpty() || password.isNullOrEmpty()) {
+                // 空串是合法的仓库密码（无密码仓库）；只有 null 才表示本地未配置。
+                if (repoPath.isNullOrEmpty() || password == null) {
                     Log.e(mTAG, "本地 restic 配置不完整，无法解出")
                     return false
                 }
@@ -555,12 +556,14 @@ internal class RestoreServiceLocalImpl @Inject constructor() : AbstractRestoreSe
                     Log.e(mTAG, "云端账户未找到: ${item.accountName}")
                     return false
                 }
-                val password = resolveCloudPassword(cloudEntity)
-                if (password.isNullOrEmpty()) {
-                    Log.e(mTAG, "云端 restic 密码解析失败: ${item.accountName}")
+                val backend = resticBackends.getValue(cloudEntity.type)
+                if (!backend.isPasswordConfigured(cloudEntity)) {
+                    Log.e(mTAG, "云端 restic 密码未配置: ${item.accountName}")
                     return false
                 }
-                val r = resticBackends.getValue(cloudEntity.type).restoreSnapshot(
+                val password = resolveCloudPassword(cloudEntity)
+                // 空串是合法密码（无密码仓库）；是否“未配置”已由 isPasswordConfigured 区分。
+                val r = backend.restoreSnapshot(
                     cloudEntity = cloudEntity,
                     password = password,
                     snapshotId = item.snapshotId,

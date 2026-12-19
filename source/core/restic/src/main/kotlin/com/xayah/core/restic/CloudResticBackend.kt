@@ -119,4 +119,12 @@ interface CloudResticBackend {
     suspend fun resolveResticPassword(
         cloudEntity: CloudEntity
     ): String
+
+    /**
+     * 账户是否具备可用于打开仓库的密码配置。
+     *
+     * 已初始化账户即使密码为空也是合法配置（返回 true）；只有从未初始化且没有任何
+     * 账户级 / 旧版全局回退密码的账户才返回 false，供恢复入口给出明确提示。
+     */
+    suspend fun isPasswordConfigured(cloudEntity: CloudEntity): Boolean
 }

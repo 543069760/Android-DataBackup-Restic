@@ -10,6 +10,7 @@ import com.xayah.core.data.repository.ResticRepoLocator
 import com.xayah.core.data.repository.TaskRepository
 import com.xayah.core.datastore.readResticActiveIsOtg
 import com.xayah.core.datastore.readResticOtgPassword
+import com.xayah.core.datastore.resticOtgPasswordCandidates
 import com.xayah.core.datastore.readResticOtgRepoPath
 import com.xayah.core.datastore.saveResticActiveIsOtg
 import com.xayah.core.datastore.readResticPassword
@@ -233,11 +234,20 @@ class BackupViewModelImpl @Inject constructor(
 
             discovered.size == 1 -> {
                 val repo = discovered.first()
-                val defaultPwd = mContext.readResticOtgPassword() ?: "databackup_default"
-                if (resticRepo.validateRepository(repo.path, defaultPwd)) {
+                // 兼容三类 OTG 仓库：已登记密码、历史默认密码 databackup_default、真正的空密码。
+                val candidates = resticOtgPasswordCandidates(mContext.readResticOtgPassword())
+                var matchedPassword: String? = null
+                for (candidate in candidates) {
+                    if (resticRepo.validateRepository(repo.path, candidate)) {
+                        matchedPassword = candidate
+                        break
+                    }
+                }
+                val matched = matchedPassword
+                if (matched != null) {
                     mContext.saveResticOtgRepoPath(repo.path)
                     mContext.saveResticOtgRepoConfigId(repo.configId)
-                    mContext.saveResticOtgPassword(defaultPwd)
+                    mContext.saveResticOtgPassword(matched)
                 } else {
                     emitEffectOnIO(
                         IndexUiEffect.ShowSnackbar(

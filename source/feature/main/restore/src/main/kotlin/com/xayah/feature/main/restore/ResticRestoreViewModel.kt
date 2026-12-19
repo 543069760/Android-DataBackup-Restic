@@ -745,7 +745,8 @@ class ResticRestoreViewModel @Inject constructor(
             val repoPath = context.readResticRepoPath()
             val password = context.readResticPassword()
             Log.d("RestoreOtg", "resolveRestoreRepo: activeIsOtg=false repoPath=$repoPath")
-            if (repoPath.isNullOrEmpty() || password.isNullOrEmpty()) return null
+            // 空串是合法的无密码仓库密码；只有 null 才表示本地仓库未配置。
+            if (repoPath.isNullOrEmpty() || password == null) return null
             return repoPath to password
         }
     }

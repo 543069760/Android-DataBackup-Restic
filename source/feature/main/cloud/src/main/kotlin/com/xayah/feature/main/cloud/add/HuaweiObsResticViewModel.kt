@@ -3,10 +3,6 @@ package com.xayah.feature.main.cloud.add
 import android.content.Context
 import android.util.Log
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.lifecycle.viewModelScope
-import com.xayah.core.datastore.saveHuaweiObsResticInitialized
-import com.xayah.core.datastore.saveHuaweiObsResticPassword
-import com.xayah.core.datastore.saveHuaweiObsResticRepoPath
 import com.xayah.core.model.CloudType
 import com.xayah.core.model.database.CloudEntity
 import com.xayah.core.model.database.HuaweiObsExtra
@@ -25,7 +21,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
@@ -68,7 +63,7 @@ class HuaweiObsResticViewModel @Inject constructor(
 
         val extra = cloudEntity.getExtraEntity<HuaweiObsExtra>() ?: return
         val savedPassword = extra.resticPassword
-        if (savedPassword.isNotEmpty()) {
+        if (extra.resticInitialized || savedPassword.isNotEmpty()) {
             _obsPasswordState.value = savedPassword
             _obsInitializationState.value = ObsInitializationState.Success(cloudEntity.remote)
             Log.d(TAG, "已从账户恢复华为云 OBS Restic 初始化状态: ${cloudEntity.remote}")
@@ -87,10 +82,8 @@ class HuaweiObsResticViewModel @Inject constructor(
                 val result = resticRepoHuaweiObs.initRepository(cloudEntity, remotePath, password)
 
                 if (result.isSuccess) {
-                    context.saveHuaweiObsResticPassword(password)
-                    context.saveHuaweiObsResticInitialized(true)
-                    context.saveHuaweiObsResticRepoPath(remotePath)
-
+                    // 密码只随该账户的 Extra 持久化；不再写旧版全局协议密码键，
+                    // 否则会覆盖依赖旧全局键回退的历史账户密码（包括无密码场景写入的空串）。
                     _obsInitializationState.value = ObsInitializationState.Success(remotePath)
                     Log.d(TAG, "华为云 OBS Restic 仓库初始化成功")
                     true
@@ -116,15 +109,8 @@ class HuaweiObsResticViewModel @Inject constructor(
 
     fun saveHuaweiObsPassword(password: String) {
         Log.d(TAG, "保存华为云 OBS Restic 密码")
+        // 仅更新内存状态，随账户 CloudEntity.extra 落库；不触碰旧版全局键。
         _obsPasswordState.value = password
-        viewModelScope.launch {
-            try {
-                context.saveHuaweiObsResticPassword(password)
-                Log.d(TAG, "华为云 OBS Restic 密码保存成功")
-            } catch (e: Exception) {
-                Log.e(TAG, "华为云 OBS Restic 密码保存失败", e)
-            }
-        }
     }
 
     override suspend fun onEvent(state: HuaweiObsResticUiState, intent: HuaweiObsResticUiIntent) {

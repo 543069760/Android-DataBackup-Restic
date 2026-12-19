@@ -43,6 +43,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -68,6 +70,9 @@ import com.xayah.core.ui.component.Card
 import com.xayah.core.ui.component.Clickable
 import com.xayah.core.ui.component.LabelSmallText
 import com.xayah.core.ui.component.LocalSlotScope
+import com.xayah.core.ui.component.PASSWORDLESS_CONFIRM_COUNTDOWN_SECONDS
+import com.xayah.core.ui.component.PasswordlessConfirmDialog
+import com.xayah.core.ui.component.PasswordlessRiskCard
 import com.xayah.core.ui.component.SecondaryTopBar
 import com.xayah.core.ui.component.Slideable
 import com.xayah.core.ui.component.Switchable
@@ -83,6 +88,7 @@ import com.xayah.core.util.navigateSingle
 import com.xayah.feature.benchmark.CompressionBenchmarkSection
 import com.xayah.feature.benchmark.CompressionBenchmarkViewModel
 import com.xayah.feature.setup.R
+import com.xayah.core.ui.R as CoreUiR
 import com.xayah.feature.setup.SetupRoutes
 import com.xayah.feature.setup.SetupScaffold
 import com.xayah.libpickyou.PickYouLauncher
@@ -93,6 +99,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 @ExperimentalAnimationApi
@@ -105,7 +112,10 @@ fun PageTwo() {
     val viewModel = hiltViewModel<IndexViewModel>()
     val backupSavePathSaved by context.readBackupSavePathSaved().collectAsStateWithLifecycle(initialValue = false)
     val initializationState by viewModel.initializationState.collectAsStateWithLifecycle()
-    var password by rememberSaveable { mutableStateOf(IndexViewModel.DEFAULT_RESTIC_PASSWORD) }
+    val pendingPasswordlessOpen by viewModel.pendingPasswordlessOpen.collectAsStateWithLifecycle()
+    // 默认留空：新建时留空 = 真正的无密码仓库；打开已有仓库时留空会依次尝试
+    // 旧版默认密码与空密码（兼容新旧两类仓库）。
+    var password by rememberSaveable { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var isExistingRepo by rememberSaveable { mutableStateOf(false) }
     var selectedRepoPath by rememberSaveable { mutableStateOf("") }
@@ -143,8 +153,11 @@ fun PageTwo() {
         if (autoApplyRecommendedLevel) recommendedLevel!! else compressionLevel
     )
     var showInitConfirm by rememberSaveable { mutableStateOf(false) }
-    // 点「初始化」时探测到的已存在仓库：非空表示本次不会建库，而是直接打开它
-    var adoptingExistingPath by rememberSaveable { mutableStateOf<String?>(null) }
+    // 每次成功结果只消费一次提示：已处理的 completionId，以及当前“已复用已有仓库”提示属于哪一次成功。
+    // 提示路径直接取自当前 ReadyToUse 状态，不再把“成功后才成立”的数据提前存进 rememberSaveable，
+    // 因此进程被回收重建后不会残留陈旧路径，也不会覆盖/压掉后续真正成功的结果窗。
+    var handledReadyCompletionId by rememberSaveable { mutableStateOf("") }
+    var adoptingNoticeCompletionId by rememberSaveable { mutableStateOf<String?>(null) }
     // 密码不匹配：先弹「删除并重新初始化 / 取消」，用户确认后再弹一次破坏性二次确认
     var showPasswordMismatchDialog by rememberSaveable { mutableStateOf(false) }
     var showDeleteConfirmDialog by rememberSaveable { mutableStateOf(false) }
@@ -170,6 +183,19 @@ fun PageTwo() {
     // 也没有任何补救操作，只能反复点初始化。
     LaunchedEffect(initializationState) {
         val state = initializationState
+        if (state is IndexViewModel.InitializationState.ReadyToUse &&
+            handledReadyCompletionId != state.completionId
+        ) {
+            handledReadyCompletionId = state.completionId
+            if (state.adoptedExisting) {
+                // 打开/复用已有仓库成功（含 ViewModel 兜底）：不能展示“本次初始化成功”的结果窗。
+                initPending = false
+                if (isExistingRepo.not()) {
+                    // 全新模式点初始化却探测到已有仓库：只在真正成功打开后提示本次复用了已有仓库。
+                    adoptingNoticeCompletionId = state.completionId
+                }
+            }
+        }
         if (state is IndexViewModel.InitializationState.PasswordMismatch) {
             // 本次尝试失败，不再等待结果弹窗
             initPending = false
@@ -182,11 +208,10 @@ fun PageTwo() {
         if (state is IndexViewModel.InitializationState.RepositoryDeleted) {
             // 删除完成后不再自动初始化：只撤掉指向已删目录的选择，初始化必须由用户再点一次，
             // 避免"悄悄用刚才那个错密码建库"。
-            // 密码框刻意保留默认密码，与全新初始化的初始态一致（用户可能只是忘了原密码，
-            // 新库用默认密码更方便；要继续用别的密码直接改输入框即可）。
-            password = IndexViewModel.DEFAULT_RESTIC_PASSWORD
+            // 与全新初始化的初始态一致，密码框恢复为空（留空即无密码，需经过倒计时确认）。
+            password = ""
             selectedRepoPath = ""
-            adoptingExistingPath = null
+            adoptingNoticeCompletionId = null
             showPasswordMismatchDialog = false
             showDeleteConfirmDialog = false
         }
@@ -194,12 +219,12 @@ fun PageTwo() {
         // 打开已有仓库 / 复用了已存在仓库不会置 initPending，因此都不会弹 ——
         // 那些场景的密码用户本来就知道，压缩等级也不是本次写入的，展示出来只会误导。
         if (state is IndexViewModel.InitializationState.ReadyToUse && initPending &&
-            isExistingRepo.not() && adoptingExistingPath == null
+            isExistingRepo.not() && state.adoptedExisting.not()
         ) {
             initPending = false
             initSuccessPath = state.repoPath
             initSuccessTime = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
-            initSuccessPassword = pendingPassword.ifBlank { IndexViewModel.DEFAULT_RESTIC_PASSWORD }
+            initSuccessPassword = pendingPassword
             initSuccessLevel = compressionLevelLabel(compressionLevel)
             showInitSuccessDialog = true
         }
@@ -252,7 +277,7 @@ fun PageTwo() {
                 },
                 onClick = {
                     if (isExistingRepo) {
-                        // 打开已有仓库只做校验，不建库、也不涉及压缩档位，无需确认
+                        // 打开已有仓库只做校验，不建库、也不涉及压缩档位；空密码由 ViewModel 统一挂起并弹无密码确认框
                         viewModel.emitIntentOnIO(
                             IndexUiIntent.OpenExisting(repoPath = selectedRepoPath, password = password)
                         )
@@ -263,7 +288,7 @@ fun PageTwo() {
                         scope.launch {
                             val existing = viewModel.probeExistingRepository()
                             if (existing != null) {
-                                adoptingExistingPath = existing
+                                // 是否提示“复用了已有仓库”只由真正成功的结果决定，不在此处提前记录。
                                 viewModel.emitIntentOnIO(
                                     IndexUiIntent.OpenExisting(repoPath = existing, password = password)
                                 )
@@ -554,6 +579,15 @@ fun PageTwo() {
                         color = ThemedColorSchemeKeyTokens.YellowOnPrimaryContainer.value
                     )
                 }
+                // 打开已有仓库时留空只是「依次尝试旧版默认密码/空密码」，不代表该仓库一定无密码。
+                if (password.isEmpty() && isExistingRepo.not()) {
+                    PasswordlessRiskCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = SizeTokens.Level24)
+                            .padding(top = SizeTokens.Level12),
+                    )
+                }
             }
 
             val scope = rememberCoroutineScope()
@@ -623,9 +657,35 @@ fun PageTwo() {
         }
     }
 
+    // 空密码打开已有仓库（已有仓库模式、全新模式探测到已有仓库、或 ViewModel 兜底）的统一确认入口：
+    // 确认按钮 10 秒倒计时结束前不可用；确认/取消直接同步调用 ViewModel，状态转换在同一把锁内线性化，
+    // 取消后滞后的确认因 attemptId 失效不会执行任何仓库校验或写入；每个 attemptId 独立倒计时。
+    pendingPasswordlessOpen?.let { pending ->
+        key(pending.attemptId) {
+            PasswordlessConfirmDialog(
+                title = stringResource(id = R.string.setup_open_passwordless_confirm_title),
+                message = stringResource(id = R.string.setup_open_passwordless_confirm_message),
+                dismissLabel = stringResource(id = R.string.setup_init_confirm_cancel),
+                onDismissRequest = { viewModel.cancelPasswordlessOpen(pending.attemptId) },
+                onConfirm = { viewModel.confirmPasswordlessOpen(pending.attemptId) },
+            )
+        }
+    }
+
     // 新建仓库前确认一次：档位一旦写进仓库 config 就无法更改，
     // 这是最后一个能让用户看清「到底用哪一档建库」的时机。
     if (showInitConfirm) {
+        // 密码留空时，这份确认同时承担无密码强提醒：风险文案 + 确认按钮 10 秒倒计时。
+        val passwordless = password.isEmpty()
+        var remaining by rememberSaveable {
+            mutableIntStateOf(if (passwordless) PASSWORDLESS_CONFIRM_COUNTDOWN_SECONDS else 0)
+        }
+        LaunchedEffect(Unit) {
+            while (remaining > 0) {
+                delay(1_000)
+                remaining -= 1
+            }
+        }
         AlertDialog(
             onDismissRequest = { showInitConfirm = false },
             icon = {
@@ -639,22 +699,38 @@ fun PageTwo() {
             text = {
                 // 文案里多了「档位与设备不匹配会让备份很慢」这一段，整体变长，
                 // 小屏/大字号下给文本区加滚动，避免把下面两个按钮挤出可视区。
-                Text(
+                Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
-                    text = stringResource(
-                        id = R.string.setup_init_confirm_message,
-                        // 用「即将生效」的档位：自动套用推荐时显示推荐档位，
-                        // 而不是 datastore 里还没落地的 AUTO。
-                        effectiveLevelLabel,
+                    verticalArrangement = Arrangement.spacedBy(SizeTokens.Level12),
+                ) {
+                    Text(
+                        text = stringResource(
+                            id = R.string.setup_init_confirm_message,
+                            // 用「即将生效」的档位：自动套用推荐时显示推荐档位，
+                            // 而不是 datastore 里还没落地的 AUTO。
+                            effectiveLevelLabel,
+                        )
                     )
-                )
+                    if (passwordless) {
+                        Text(
+                            text = stringResource(id = CoreUiR.string.passwordless_dialog_message),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        if (remaining > 0) {
+                            Text(
+                                text = stringResource(id = CoreUiR.string.passwordless_dialog_wait, remaining),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = remaining <= 0, onClick = {
                     // 确认即开始初始化（不再需要额外点一次顶部按钮）。
                     // 先快照密码并打上「等待本次结果」的标记，成功后的结果窗用它展示，
                     // 失败（Error / 密码不匹配）时 LaunchedEffect 会把标记清掉，不会误弹。
-                    val effectivePassword = password.ifBlank { IndexViewModel.DEFAULT_RESTIC_PASSWORD }
+                    val effectivePassword = password
                     pendingPassword = effectivePassword
                     initPending = true
                     showInitConfirm = false
@@ -669,7 +745,8 @@ fun PageTwo() {
                         viewModel.emitIntent(IndexUiIntent.Initialize(password = effectivePassword))
                     }
                 }) {
-                    Text(text = stringResource(id = R.string.setup_init_confirm_action))
+                    val confirmLabel = stringResource(id = R.string.setup_init_confirm_action)
+                    Text(text = if (remaining > 0) "$confirmLabel ($remaining)" else confirmLabel)
                 }
             },
             dismissButton = {
@@ -753,9 +830,13 @@ fun PageTwo() {
 
     // 命中已存在仓库：改成弹窗一次性告知（原先只是正文里一行小字，容易被忽略）。
     // 这里的「知道了」只关闭本弹窗，不代表流程完成——下方「完成」按钮仍然要用户自己点。
+    val adoptingNoticeState = initializationState as? IndexViewModel.InitializationState.ReadyToUse
+    val adoptingExistingPath = adoptingNoticeState
+        ?.takeIf { it.completionId == adoptingNoticeCompletionId }
+        ?.repoPath
     adoptingExistingPath?.let { path ->
         AlertDialog(
-            onDismissRequest = { adoptingExistingPath = null },
+            onDismissRequest = { adoptingNoticeCompletionId = null },
             icon = {
                 Icon(
                     imageVector = Icons.Rounded.CheckCircle,
@@ -766,7 +847,7 @@ fun PageTwo() {
             title = { Text(text = stringResource(id = R.string.setup_repo_exists_title)) },
             text = { Text(text = stringResource(id = R.string.setup_repo_exists_notice, path)) },
             confirmButton = {
-                TextButton(onClick = { adoptingExistingPath = null }) {
+                TextButton(onClick = { adoptingNoticeCompletionId = null }) {
                     Text(text = stringResource(id = R.string.setup_repo_exists_confirm))
                 }
             },
@@ -803,7 +884,9 @@ fun PageTwo() {
                     )
                     CopyableValueRow(
                         label = stringResource(id = R.string.setup_repo_init_success_password),
-                        value = initSuccessPassword,
+                        value = initSuccessPassword.ifEmpty {
+                            stringResource(id = R.string.setup_repo_init_success_no_password)
+                        },
                         contentColor = contentColor,
                     )
                     CopyableValueRow(

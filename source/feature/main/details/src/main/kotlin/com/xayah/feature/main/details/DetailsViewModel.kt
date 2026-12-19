@@ -384,9 +384,9 @@ class DetailsViewModel @Inject constructor(
             packageEntity.resticSnapshotId?.let { snapshotId ->
                 packageEntity.resticRepoPath?.let { repoPath ->
                     val password = context.readResticPassword()
-                    // 检查密码是否为空
-                    if (password.isNullOrEmpty()) {
-                        Log.e(TAG, "Restic password is null or empty")
+                    // 空串是合法的无密码仓库密码；只有 null 才表示本地仓库未配置。
+                    if (password == null) {
+                        Log.e(TAG, "Restic password is null")
                         return@launch
                     }
 

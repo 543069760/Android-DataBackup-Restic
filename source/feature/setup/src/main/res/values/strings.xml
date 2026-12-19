@@ -46,7 +46,7 @@
     <string name="initializing">Initializing…</string>
     <string name="error">Error</string>
     <string name="restic_password">Restic Repository Password（local only）</string>
-    <string name="restic_password_warning">Please remember your repository password. Without it you cannot restore backups from this repository. If you don\'t want to set one, keeping the default password is recommended.</string>
+    <string name="restic_password_warning">Keep your repository password safe — without it you cannot restore backups from this repository. Leaving the field empty means no password: anyone with access to this repository can decrypt, read, alter or delete your backups. Setting a password is strongly recommended.</string>
     <string name="initialize">Initialize</string>
     <string name="restic_compression_level">Restic compression level</string>
     <string name="restic_compression_level_desc">A higher level means a higher compression ratio but slower speed and more resource usage. Choose a level that suits your device. This setting only takes effect when initializing the repository; changing it afterwards will not affect an existing repository.</string>
@@ -57,6 +57,8 @@
     <string name="setup_init_confirm_message">A new repository will be created with compression level %1$s; initialization starts as soon as you tap Initialize. A compression level that does not match your device performance can make backups extremely slow, so the level recommended by the test above is advised. The level cannot be changed after initialization — switching levels later requires deleting and re-initializing the repository, which permanently deletes existing backups.</string>
     <string name="setup_init_confirm_action">Initialize</string>
     <string name="setup_init_confirm_cancel">Cancel</string>
+    <string name="setup_open_passwordless_confirm_title">Try opening with an empty password?</string>
+    <string name="setup_open_passwordless_confirm_message">The password field is empty. The app will first try the legacy default password, then an empty password; it will not change the existing repository\'s password. If the repository uses a custom password, go back and enter it.</string>
     <string name="setup_repo_exists_notice">A repository already exists in this directory: it will be opened with the current password instead of being initialized again (%1$s). The compression level is only written at creation time, so a new recommendation does not affect an existing repository.</string>
     <string name="setup_repo_exists_title">Repository already exists</string>
     <string name="setup_repo_exists_confirm">Got it</string>
@@ -67,10 +69,11 @@
     <string name="delete_existing_repository">Delete existing repository</string>
     <string name="repo_password_validation_failed">An existing repository was found, but the password does not match.\nPath: %1$s\n\nIf you still remember the original password, go back and enter it. Otherwise you can delete this repository — that permanently removes every backup inside it. Deleting only removes the repository; you will have to enter a password and tap Initialize again, it does not rebuild automatically.</string>
     <string name="delete_repository">Delete repository</string>
-    <string name="setup_repo_deleted_notice">The previous repository was deleted: %1$s\n\nDeleting and initializing are two separate steps: the password field is back to the default password, confirm it and tap Initialize to create a new repository; edit the field first if you want a different password. In \'Open existing repository\' mode, select the directory again first.</string>
+    <string name="setup_repo_deleted_notice">The previous repository was deleted: %1$s\n\nDeleting and initializing are two separate steps: the password field has been cleared, tap Initialize to create a new repository; enter a password first if you want one. Leaving it empty creates a passwordless repository after a risk confirmation with a countdown. In \'Open existing repository\' mode, select the directory again first.</string>
     <string name="setup_repo_deleted_state">Deleted</string>
     <string name="setup_repo_init_success_title">Repository initialized</string>
-    <string name="setup_repo_init_success_keep">Take a screenshot of the details below now. The repository password is shown in full only here, once — close this dialog and it cannot be displayed again, and a forgotten password means the backups cannot be restored.</string>
+    <string name="setup_repo_init_success_keep">Take a screenshot of the details below now. If you set a repository password, it is shown in full only here, once — close this dialog and it cannot be displayed again, and a forgotten password means the backups cannot be restored.</string>
+    <string name="setup_repo_init_success_no_password">Not set (repository is unprotected)</string>
     <string name="setup_repo_init_success_path">Repository path</string>
     <string name="setup_repo_init_success_time">Initialized at</string>
     <string name="setup_repo_init_success_password">Repository password</string>
@@ -90,7 +93,7 @@
     <string name="restic_existing_repo_hint">Restore from an old device: you MUST select the repository folder you actually copied over (or its parent folder, the restic_repo subfolder is detected automatically), then open it with the password of the old device. IMPORTANT: the folder you select decides which repository is opened, and it is NOT necessarily the default path shown below. Selecting the wrong folder or using a password that differs from the original repository both fail.</string>
     <string name="restic_default_values_note">The defaults below are only applied when creating a NEW repository. They are provided for reference only. Long-press to select or tap the copy button to copy.</string>
     <string name="restic_default_repo_path">Default repository path</string>
-    <string name="restic_default_password">Default password</string>
+    <string name="restic_default_password">Legacy default password (old repositories only)</string>
     <string name="copy">Copy</string>
     <string name="copied">Copied to clipboard</string>
     <string name="restic_existing_repo_warning">The password must be identical to the original repository, otherwise its backups cannot be restored. If the repository is deleted by mistake, all backups inside it are lost permanently. Please operate with caution.</string>

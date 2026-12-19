@@ -5,7 +5,7 @@ import com.xayah.core.model.restic.ResticBackupApp
 import com.xayah.core.model.database.CloudEntity
 import com.xayah.core.model.database.SFTPExtra
 import com.xayah.core.model.restic.ResticBackupFiles
-import com.xayah.core.datastore.readResticPassword
+import com.xayah.core.datastore.readLegacyResticPassword
 import com.xayah.core.rootservice.ICallback
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -51,7 +51,14 @@ class ResticRepositorySftp @Inject constructor(
 
     override suspend fun resolveResticPassword(cloudEntity: CloudEntity): String {
         val extra = ResticShared.json.decodeFromString<SFTPExtra>(cloudEntity.extra)
-        return extra.resticPassword.ifEmpty { shared.context.readResticPassword() ?: "" }
+        if (extra.resticInitialized) return extra.resticPassword
+        return extra.resticPassword.ifEmpty { shared.context.readLegacyResticPassword() ?: "" }
+    }
+
+    override suspend fun isPasswordConfigured(cloudEntity: CloudEntity): Boolean {
+        val extra = ResticShared.json.decodeFromString<SFTPExtra>(cloudEntity.extra)
+        if (extra.resticInitialized || extra.resticPassword.isNotEmpty()) return true
+        return shared.context.readLegacyResticPassword() != null
     }
 
     override suspend fun checkRepository(

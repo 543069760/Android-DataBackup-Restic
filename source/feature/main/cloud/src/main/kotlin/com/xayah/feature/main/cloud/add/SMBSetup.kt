@@ -14,9 +14,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -65,11 +63,7 @@ import com.xayah.core.ui.viewmodel.IndexUiEffect
 import com.xayah.feature.main.cloud.AccountSetupScaffold
 import com.xayah.feature.main.cloud.R
 import com.xayah.feature.main.cloud.SetupTextField
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 
@@ -143,6 +137,7 @@ fun PageSMBSetup() {
                             username = username, password = password, port = port,
                             domain = domain,
                             resticPassword = smbPassword,
+                            resticInitialized = smbInitState is SmbResticViewModel.SmbInitializationState.Success,
                         )
                         viewModel.emitIntent(IndexUiIntent.TestConnection)
                     }
@@ -162,6 +157,7 @@ fun PageSMBSetup() {
                         username = username, password = password, port = port,
                         domain = domain,
                         resticPassword = smbPassword,
+                        resticInitialized = smbInitState is SmbResticViewModel.SmbInitializationState.Success,
                     )
                 },
                 check = {
@@ -321,6 +317,7 @@ fun PageSMBSetup() {
                             username = username, password = password, port = port,
                             domain = domain,
                             resticPassword = smbPassword,
+                            resticInitialized = smbInitState is SmbResticViewModel.SmbInitializationState.Success,
                         )
                         viewModel.emitIntent(IndexUiIntent.SetRemotePath(context = context))
                         remote = viewModel.uiState.value.cloudEntity?.remote ?: remote
@@ -351,105 +348,36 @@ fun PageSMBSetup() {
                         )
                     }
             }
-            Title(
-                enabled = uiState.isProcessing.not(),
-                title = stringResource(id = R.string.s3_restic_initialization)
-            ) {
-                // SMB Restic 密码设置
-                SetupTextField(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .paddingHorizontal(SizeTokens.Level24),
-                    enabled = uiState.isProcessing.not(),
-                    value = smbPassword,
-                    visualTransformation = if (smbPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    leadingIcon = ImageVector.vectorResource(id = R.drawable.ic_rounded_key),
-                    trailingIcon = if (smbPasswordVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                    onTrailingIconClick = {
-                        smbPasswordVisible = smbPasswordVisible.not()
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    onValueChange = {
-                        smbPassword = it
-                        smbViewModel.saveSmbPassword(it)
-                    },
-                    label = stringResource(id = R.string.s3_restic_password)
-                )
-
-                // 初始化状态显示
-                val initStatus = when (val state = smbInitState) {
-                    is SmbResticViewModel.SmbInitializationState.Idle ->
-                        stringResource(id = R.string.s3_restic_not_initialized)
-                    is SmbResticViewModel.SmbInitializationState.Initializing ->
-                        stringResource(id = R.string.s3_restic_initializing)
-                    is SmbResticViewModel.SmbInitializationState.Success ->
-                        stringResource(id = R.string.s3_restic_initialized_at, state.repoPath)
-                    is SmbResticViewModel.SmbInitializationState.Error ->
-                        stringResource(id = R.string.s3_restic_init_failed, state.message)
-                }
-
-                val statusColor = when (smbInitState) {
-                    is SmbResticViewModel.SmbInitializationState.Success -> MaterialTheme.colorScheme.primary
-                    is SmbResticViewModel.SmbInitializationState.Error -> MaterialTheme.colorScheme.error
-                    else -> MaterialTheme.colorScheme.onSurface
-                }
-
-                Clickable(
-                    enabled = uiState.isProcessing.not() && remote.isNotEmpty(),
-                    title = stringResource(id = R.string.s3_restic_init_status),
-                    value = initStatus,
-                    onClick = {
-                        if (smbInitState is SmbResticViewModel.SmbInitializationState.Idle && smbPassword.isNotEmpty()) {
-                            scope.launch {
-                                smbViewModel.initializeSmbRepository(
-                                    name = name,
-                                    host = url,
-                                    port = port.toIntOrNull() ?: 445,
-                                    username = username,
-                                    pass = password,
-                                    domain = domain,
-                                    remotePath = remote,
-                                    password = smbPassword
-                                )
-                            }
-                        }
-                    }
-                )
-
-                // 初始化按钮
-                Button(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .paddingHorizontal(SizeTokens.Level24),
-                    enabled = uiState.isProcessing.not() &&
-                            remote.isNotEmpty() &&
-                            smbPassword.isNotEmpty() &&
-                            smbInitState !is SmbResticViewModel.SmbInitializationState.Initializing,
-                    onClick = {
-                        scope.launch {
-                            smbViewModel.initializeSmbRepository(
-                                name = name,
-                                host = url,
-                                port = port.toIntOrNull() ?: 445,
-                                username = username,
-                                pass = password,
-                                domain = domain,
-                                remotePath = remote,
-                                password = smbPassword
-                            )
-                            }
-                            }
-                            ) {
-                    if (smbInitState is SmbResticViewModel.SmbInitializationState.Initializing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp
+            CloudResticInitSection(
+                password = smbPassword,
+                onPasswordChange = { smbPassword = it; smbViewModel.saveSmbPassword(it) },
+                passwordVisible = smbPasswordVisible,
+                onPasswordVisibleChange = { smbPasswordVisible = smbPasswordVisible.not() },
+                isProcessing = uiState.isProcessing,
+                remote = remote,
+                isIdle = smbInitState is SmbResticViewModel.SmbInitializationState.Idle,
+                isInitializing = smbInitState is SmbResticViewModel.SmbInitializationState.Initializing,
+                initStatus = when (val state = smbInitState) {
+                    is SmbResticViewModel.SmbInitializationState.Idle -> stringResource(id = R.string.s3_restic_not_initialized)
+                    is SmbResticViewModel.SmbInitializationState.Initializing -> stringResource(id = R.string.s3_restic_initializing)
+                    is SmbResticViewModel.SmbInitializationState.Success -> stringResource(id = R.string.s3_restic_initialized_at, state.repoPath)
+                    is SmbResticViewModel.SmbInitializationState.Error -> stringResource(id = R.string.s3_restic_init_failed, state.message)
+                },
+                onInitialize = {
+                    scope.launch {
+                        smbViewModel.initializeSmbRepository(
+                            name = name,
+                            host = url,
+                            port = port.toIntOrNull() ?: 445,
+                            username = username,
+                            pass = password,
+                            domain = domain,
+                            remotePath = remote,
+                            password = smbPassword
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
                     }
-                    Text(text = stringResource(id = R.string.s3_restic_initialize))
                 }
-            }
+            )
         }
     }
 }

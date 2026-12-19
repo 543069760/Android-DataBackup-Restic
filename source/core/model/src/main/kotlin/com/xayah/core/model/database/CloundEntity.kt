@@ -10,6 +10,9 @@ import kotlinx.serialization.Serializable
 data class FTPExtra(
     val port: Int,
     val resticPassword: String = "",   // 新增：按账户存储的 restic 仓库密码
+    // 仓库是否已完成初始化。必须与 resticPassword 分开判断：无密码仓库的密码也是空串，
+    // 旧数据默认 false，继续按「密码非空才算已初始化 / 回退旧全局密码」兼容处理。
+    val resticInitialized: Boolean = false,
 )
 
 @Serializable
@@ -18,6 +21,7 @@ data class SFTPExtra(
     val privateKey: String,
     val mode: SFTPAuthMode = SFTPAuthMode.PASSWORD,
     val resticPassword: String = "",   // 新增：按账户存储的 restic 仓库密码
+    val resticInitialized: Boolean = false,
 )
 
 @Serializable
@@ -25,6 +29,7 @@ data class WebDAVExtra(
     val insecure: Boolean,
     val protocol: WebDAVProtocol = WebDAVProtocol.HTTPS,
     val resticPassword: String = "",   // 新增：按账户存储的 restic 仓库密码
+    val resticInitialized: Boolean = false,
 )
 
 @Serializable
@@ -33,6 +38,7 @@ data class SMBExtra(
     val share: String,
     val domain: String = "",
     val resticPassword: String = "",
+    val resticInitialized: Boolean = false,
 )
 
 @Serializable
@@ -44,6 +50,7 @@ data class S3Extra(
     val endpoint: String = "",
     val protocol: S3Protocol = S3Protocol.HTTPS,
     val resticPassword: String = "",
+    val resticInitialized: Boolean = false,
 )
 
 enum class S3Protocol {
@@ -67,6 +74,7 @@ data class AwsS3Extra(
     val protocol: AwsS3Protocol = AwsS3Protocol.HTTPS,
     val enableVirtualHostStyle: Boolean,
     val resticPassword: String = "",
+    val resticInitialized: Boolean = false,
 )
 
 enum class AwsS3Protocol {
@@ -89,6 +97,7 @@ data class AliyunOssExtra(
     val endpoint: String = "",
     val protocol: AliyunOssProtocol = AliyunOssProtocol.HTTPS,
     val resticPassword: String = "",
+    val resticInitialized: Boolean = false,
 )
 
 enum class AliyunOssProtocol {
@@ -112,6 +121,7 @@ data class HuaweiObsExtra(
     val endpoint: String = "",
     val protocol: HuaweiObsProtocol = HuaweiObsProtocol.HTTPS,
     val resticPassword: String = "",
+    val resticInitialized: Boolean = false,
 )
 
 enum class HuaweiObsProtocol {
